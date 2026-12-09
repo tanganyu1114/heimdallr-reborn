@@ -12,19 +12,19 @@ type authsMiddleware struct {
 }
 
 func (a *authsMiddleware) ValidateToken() httpclientv1.ClientBuilder[*request.ValidateTokenRequest, modelclientv1.ResponseBody[*response.ValidateTokenResponse]] {
-	return wrapWithAuth(a.md, a.md.txp.Authz().ValidateToken())
+	return wrapWithAuthNoRetry(a.md, a.md.txp.Authz().ValidateToken())
 }
 
 func (a *authsMiddleware) RefreshToken() httpclientv1.ClientBuilder[*request.RefreshTokenRequest, modelclientv1.ResponseBody[*response.RefreshTokenResponse]] {
-	return wrapWithAuth(a.md, a.md.txp.Authz().RefreshToken())
+	return wrapWithAuthNoRetry(a.md, a.md.txp.Authz().RefreshToken())
 }
 
 func (a *authsMiddleware) CheckPermission() httpclientv1.ClientBuilder[*request.CheckPermissionRequest, modelclientv1.ResponseBody[*response.CheckPermissionResponse]] {
-	return wrapWithAuth(a.md, a.md.txp.Authz().CheckPermission())
+	return wrapWithAuthNoRetry(a.md, a.md.txp.Authz().CheckPermission())
 }
 
 func (a *authsMiddleware) LogOperation() httpclientv1.ClientBuilder[*request.LogOperationRequest, modelclientv1.ResponseBody[httpclientv1.NilBody]] {
-	return wrapWithAuth(a.md, a.md.txp.Authz().LogOperation())
+	return wrapWithAuthNoRetry(a.md, a.md.txp.Authz().LogOperation())
 }
 
 func newAuthzMiddleware(md *authMiddleware) *authsMiddleware {

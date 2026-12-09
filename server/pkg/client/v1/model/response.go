@@ -13,6 +13,16 @@ type ResponseBody[RESP any] struct {
 	Message string          `json:"msg"`
 }
 
+// BusinessCode returns the business code of the response, 0 means success.
+func (r ResponseBody[RESP]) BusinessCode() int {
+	return r.Code
+}
+
+// BusinessMessage returns the business message of the response.
+func (r ResponseBody[RESP]) BusinessMessage() string {
+	return r.Message
+}
+
 func (r *ResponseBody[RESP]) Response() (resp RESP, err error) {
 	var zero RESP
 	if r.Code != 0 {

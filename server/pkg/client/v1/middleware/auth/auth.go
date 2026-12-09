@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,6 +23,15 @@ import (
 const (
 	RequestTokenKey = "X-Token"
 	MiddlewareName  = "AuthMiddleware"
+
+	// millisecondThreshold is the boundary used to tell millisecond timestamps
+	// from second timestamps. Second timestamps stay far below it (until the
+	// year 5138), while millisecond timestamps are far above it.
+	millisecondThreshold = int64(1e11)
+
+	// refreshFailureTTL bounds how long a re-authentication failure is shared
+	// with the requests that were waiting for the same refresh.
+	refreshFailureTTL = time.Second
 )
 
 type authMiddleware struct {
@@ -32,8 +42,23 @@ type authMiddleware struct {
 	mu         sync.RWMutex
 	token      string
 	expiresAt  int64
+	// refreshMu serializes the re-authentication flow so that concurrent
+	// requests do not trigger duplicated logins.
+	refreshMu sync.Mutex
+	// lastRefreshAt and lastRefreshErr record the outcome of the last
+	// re-authentication attempt, they are guarded by refreshMu only.
+	lastRefreshAt  time.Time
+	lastRefreshErr error
 }
 
+// AuthMiddleware returns a middleware that authenticates the client with the
+// given API key and secret.
+//
+// bufferTime is expressed in seconds, the middleware re-authenticates before a
+// request once the remaining validity of the cached token drops below it. No
+// fallback is applied here, a value lower than or equal to 0 makes the
+// middleware re-authenticate on every request. CompletedConfig.NewClient falls
+// back to defaultAuthBufferTime when the configured value is not positive.
 func AuthMiddleware(apiKey, apiSecret string, bufferTime int64) middleware.Middleware {
 	return func(factory txpclientv1.Factory) txpclientv1.Factory {
 		return &authMiddleware{
@@ -198,23 +223,100 @@ func (a *authMiddleware) fetchNewToken() error {
 	defer a.mu.Unlock()
 
 	a.token = loginResp.Token
-	a.expiresAt = loginResp.ExpiresAt
+	// /base/sdkLogin returns expiresAt in milliseconds, normalize it to seconds
+	// to keep the cached value comparable with time.Now().Unix() and with the
+	// new-expires-at response header.
+	a.expiresAt = normalizeExpiresAt(loginResp.ExpiresAt)
 
 	return nil
 }
 
+// normalizeExpiresAt converts an expiration timestamp to seconds.
+// The server returns expiresAt in milliseconds for /base/sdkLogin while the
+// new-expires-at response header is expressed in seconds, the cached value is
+// always kept in seconds.
+func normalizeExpiresAt(expiresAt int64) int64 {
+	if expiresAt >= millisecondThreshold {
+		return expiresAt / 1000
+	}
+	return expiresAt
+}
+
 func (a *authMiddleware) ensureValidToken() error {
+	if a.tokenIsValid() {
+		return nil
+	}
+
+	a.refreshMu.Lock()
+	defer a.refreshMu.Unlock()
+
+	// Double check: another request may have re-authenticated while this one
+	// was waiting for the lock.
+	if a.tokenIsValid() {
+		return nil
+	}
+
+	if err := a.refreshToken(); err != nil {
+		logV1.Errorf("failed to ensure valid token: %v", err)
+		return err
+	}
+	return nil
+}
+
+// refreshToken re-authenticates and records the outcome. A recent failure is
+// replayed to the requests waiting for refreshMu, so that a failing
+// authentication endpoint is not hit once per concurrent request.
+// It must be called with refreshMu held.
+func (a *authMiddleware) refreshToken() error {
+	if err := a.lastRefreshError(); err != nil {
+		logV1.Warnf("reusing the recent re-authentication failure: %v", err)
+		return err
+	}
+
+	err := a.fetchNewToken()
+	a.lastRefreshAt = time.Now()
+	a.lastRefreshErr = err
+	return err
+}
+
+// lastRefreshError returns the error of the last re-authentication attempt when
+// it failed recently, nil otherwise. It must be called with refreshMu held.
+func (a *authMiddleware) lastRefreshError() error {
+	if a.lastRefreshErr == nil || time.Since(a.lastRefreshAt) >= refreshFailureTTL {
+		return nil
+	}
+	return a.lastRefreshErr
+}
+
+// tokenIsValid reports whether the cached token can still be used.
+func (a *authMiddleware) tokenIsValid() bool {
 	a.mu.RLock()
-	expiresAt := a.expiresAt
-	bufferTime := a.bufferTime
-	tokenExists := a.token != ""
+	defer a.mu.RUnlock()
+
+	if a.token == "" {
+		return false
+	}
+	return a.expiresAt-time.Now().Unix() >= a.bufferTime
+}
+
+// forceRefreshToken re-authenticates after an authentication failure.
+// staleToken is the token carried by the failed request, when the cached token
+// has already been renewed by another request it is reused as is.
+func (a *authMiddleware) forceRefreshToken(staleToken string) error {
+	a.refreshMu.Lock()
+	defer a.refreshMu.Unlock()
+
+	a.mu.RLock()
+	currentToken := a.token
 	a.mu.RUnlock()
 
-	if !tokenExists || expiresAt-time.Now().Unix() < bufferTime {
-		if err := a.fetchNewToken(); err != nil {
-			logV1.Errorf("failed to ensure valid token: %v", err)
-			return err
-		}
+	if currentToken != "" && currentToken != staleToken {
+		return nil
+	}
+
+	if err := a.refreshToken(); err != nil {
+		logV1.Errorf("failed to refresh token after authentication failure: %v", err)
+		return err
 	}
 	return nil
 }
@@ -245,17 +347,22 @@ func (a *authMiddleware) injectTokenToHeader(ctx context.Context, req *http.Requ
 }
 
 func (a *authMiddleware) handleTokenRefreshFromResponse(ctx context.Context, response *http.Response) context.Context {
+	if holder, ok := ctx.Value(responseStatusKey{}).(*responseStatus); ok {
+		holder.statusCode = response.StatusCode
+	}
+
 	newToken := response.Header.Get("new-token")
 	if newToken == "" {
 		return ctx
 	}
 
 	newExpiresAtStr := response.Header.Get("new-expires-at")
-	newExpiresAt, err := strconv.ParseInt(newExpiresAtStr, 10, 64)
+	parsedExpiresAt, err := strconv.ParseInt(newExpiresAtStr, 10, 64)
 	if err != nil {
 		logV1.Errorf("failed to parse new-expires-at header: %v", err)
 		return ctx
 	}
+	newExpiresAt := normalizeExpiresAt(parsedExpiresAt)
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -269,7 +376,97 @@ func (a *authMiddleware) handleTokenRefreshFromResponse(ctx context.Context, res
 	return ctx
 }
 
+// responseStatusKey is the context key of the response status holder.
+type responseStatusKey struct{}
+
+// responseStatus carries the HTTP status code of a response back to the
+// endpoint middleware. The go-kit client derives its own context for the
+// ClientAfter options and never propagates it back to the caller, so the
+// status code has to be shared through a holder placed in the context by the
+// endpoint middleware.
+type responseStatus struct {
+	statusCode int
+}
+
+// authFailureDetected reports whether the request was rejected because of an
+// authentication failure. The status code is the reliable signal for gateways
+// answering 401/403, the decoded body and the error cover the business level
+// failures answered with HTTP 200.
+func authFailureDetected[RESP any](statusCode int, response RESP, err error) bool {
+	if statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden {
+		return true
+	}
+	return isAuthFailure(response, err)
+}
+
+// businessResponse exposes the business code and message of a response body
+// without depending on its concrete generic type.
+type businessResponse interface {
+	BusinessCode() int
+	BusinessMessage() string
+}
+
+// authFailureKeywords are the messages returned when the token is missing,
+// expired or invalidated.
+var authFailureKeywords = []string{
+	"unauthorized",
+	"forbidden",
+	"status: 401",
+	"status: 403",
+	"token is expired",
+	"token expired",
+	// jwt-go parse failures, answered by the server with the raw error string
+	"that's not even a token",
+	"token not active yet",
+	"couldn't handle this token",
+	"未登录或非法访问",
+	// The blacklisted token answer "您的帐户异地登陆或令牌失效" is already covered
+	// by the "令牌失效" keyword below.
+	"授权已过期",
+	"令牌失效",
+}
+
+// isAuthFailure reports whether the response was rejected because of an
+// authentication failure. The server answers authentication failures with
+// HTTP 200 and a non-zero business code, while gateways answer with 401/403.
+func isAuthFailure[RESP any](response RESP, err error) bool {
+	if err != nil {
+		return containsAuthFailureKeyword(err.Error())
+	}
+
+	br, ok := any(response).(businessResponse)
+	if !ok || br.BusinessCode() == 0 {
+		return false
+	}
+	return containsAuthFailureKeyword(br.BusinessMessage())
+}
+
+func containsAuthFailureKeyword(message string) bool {
+	if message == "" {
+		return false
+	}
+
+	lowered := strings.ToLower(message)
+	for _, keyword := range authFailureKeywords {
+		if strings.Contains(lowered, strings.ToLower(keyword)) {
+			return true
+		}
+	}
+	return false
+}
+
 func wrapWithAuth[REQ any, RESP any](mw *authMiddleware, clientBuilder httpclientv1.ClientBuilder[REQ, RESP]) httpclientv1.ClientBuilder[REQ, RESP] {
+	return wrapWithAuthAndRetry(mw, clientBuilder, true)
+}
+
+// wrapWithAuthNoRetry injects the token without retrying on authentication
+// failure. It is used by the authorization endpoints to avoid recursive
+// re-authentication.
+func wrapWithAuthNoRetry[REQ any, RESP any](mw *authMiddleware, clientBuilder httpclientv1.ClientBuilder[REQ, RESP]) httpclientv1.ClientBuilder[REQ, RESP] {
+	return wrapWithAuthAndRetry(mw, clientBuilder, false)
+}
+
+func wrapWithAuthAndRetry[REQ any, RESP any](mw *authMiddleware, clientBuilder httpclientv1.ClientBuilder[REQ, RESP], retryOnAuthFailure bool) httpclientv1.ClientBuilder[REQ, RESP] {
 	return clientBuilder.
 		Use(func(ep httpclientv1.Endpoint[REQ, RESP]) httpclientv1.Endpoint[REQ, RESP] {
 			return func(ctx context.Context, request httpclientv1.HTTPRequest[REQ]) (response RESP, err error) {
@@ -277,6 +474,24 @@ func wrapWithAuth[REQ any, RESP any](mw *authMiddleware, clientBuilder httpclien
 				if err != nil {
 					return
 				}
+
+				status := &responseStatus{}
+				ctx = context.WithValue(ctx, responseStatusKey{}, status)
+
+				response, err = ep(ctx, request)
+				if !retryOnAuthFailure || !authFailureDetected(status.statusCode, response, err) {
+					return
+				}
+
+				// Re-authenticate once and replay the request, a second failure
+				// is returned to the caller to avoid an infinite retry loop.
+				staleToken, _ := ctx.Value(RequestTokenKey).(string)
+				logV1.Warnf("authentication failure detected, re-authenticating and retrying once: %v", err)
+				if refreshErr := mw.forceRefreshToken(staleToken); refreshErr != nil {
+					return response, err
+				}
+
+				ctx = context.WithValue(ctx, RequestTokenKey, mw.GetToken())
 				return ep(ctx, request)
 			}
 		}).
