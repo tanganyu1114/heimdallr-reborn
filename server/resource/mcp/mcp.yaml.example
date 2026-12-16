@@ -1,0 +1,141 @@
+# Heimdallr MCP server - standalone configuration.
+#
+# This file belongs to the MCP process only. It is NOT the backend config.yaml
+# and the backend never reads it. The process loads exactly one file, through
+# the application frame:
+#
+#   ./mcp -c ./resource/mcp/mcp.yaml   # explicit file
+#   ./mcp                             # defaults to ./mcp.yaml of the working directory
+#
+# A missing or unreadable file is a fatal error: there is no fallback to the
+# defaults, because a fallback would start the service on a port and against a
+# backend nobody asked for. Every key below is the default the process uses when
+# the key is absent; the sections themselves may be omitted. A changed command
+# line flag, or an MCP_<SECTION>_<KEY> environment variable, wins over the file.
+#
+# The process needs no database and no service account. It answers with the
+# credential of the MCP caller: the client sends it in the X-Token header, as an
+# Authorization: Bearer token, or (for tool calls only) in the heimdallr/token
+# entry of the request _meta. A call without a credential fails with error code
+# 140101, and the process never authenticates on its own behalf.
+
+# The generic run options of the framework.
+server:
+  # Serve /healthz next to the MCP endpoint.
+  healthz: true
+  # The middlewares of the middleware registry to install, in order. Removing
+  # logging here removes the per-method log line; it does not remove the tool.
+  middlewares: [logging]
+  ping-timeout: 30s
+  # The graceful shutdown budget: the framework closes the sessions and the
+  # listening servers within it.
+  shutdown-timeout: 30s
+  http-read-timeout: 30s
+  # Must stay above client.timeout: a connectivity check answers slower than an
+  # ordinary read, and a response cut by this timeout cannot be reported as a
+  # backend failure.
+  http-write-timeout: 90s
+  http-idle-timeout: 120s
+  http-read-header-timeout: 10s
+
+# The MCP endpoint and the initialize response.
+mcp:
+  # The Streamable HTTP path serving POST/GET/DELETE. Must start with '/'.
+  mcp-path: /mcp
+  # The keepalive interval of a session in minutes. 0 disables the keepalive;
+  # a session whose peer stops answering is closed after this interval.
+  session-idle-timeout-minutes: 5
+  server-name: heimdallr-mcp
+  server-version: 0.1.0
+  instructions: "Heimdallr nginx configuration and connectivity toolset."
+  # The accepted initialize protocol versions. Empty accepts every version the
+  # MCP SDK supports; a non-empty list can only narrow that table, never extend
+  # it.
+  protocol-versions: []
+
+# The listening address of the MCP entry and of /healthz.
+insecure:
+  bind-address: 0.0.0.0
+  bind-port: 8890
+
+# The downstream Heimdallr API server shared by every caller.
+client:
+  base-url: http://127.0.0.1:8888
+  # One downstream round trip, body included. Keep it below
+  # server.http-write-timeout and above the slowest connectivity probe.
+  timeout: 30s
+  # Extra headers set on every downstream request unless the request already
+  # carries them. They must never carry a credential: the caller credential
+  # comes from the request context only.
+  headers: {}
+
+# Which of the declared methods are mounted.
+#
+# The filters can only remove a declared method, never mount one that is not
+# declared, so these switches are safe to combine. Precedence, first rejection
+# wins: Disabled declaration > methods.disabled > methods.enabled > read/write
+# switch > privilege switch. A pruned method is absent from tools/list,
+# resources/list and prompts/list, and tools/call reports it as an unknown tool.
+methods:
+  # The 14 read tools, the 4 resources and the static prompt.
+  read-enabled: true
+  # The 9 configuration write tools. Off by default: they change a live nginx
+  # server.
+  write-enabled: false
+  # web_server_bin_cmd_exec, the only tool that acts beyond the configuration
+  # files. It is a subset of the writes, so it has no effect while
+  # write-enabled is false.
+  high-privileged-enabled: false
+  # Every write tool refuses to act unless the call carries confirm=true.
+  require-confirm: true
+  # Allowlist of method names (tool names, resource URIs, prompt names). Empty
+  # means "no allowlist", not "nothing allowed".
+  enabled: []
+  # Denylist of method names. It wins over both the allowlist and the switches.
+  disabled: []
+
+# The connectivity check protections of the store layer: the result cache and
+# the probe guard.
+#
+# They exist so a repeated connectivity check of the same proxied service does
+# not turn into repeated probes, which an upstream firewall can read as a port
+# scan. The cache is per process: every replica keeps its own copy and expires
+# it on its own, so a write invalidates the entries of the replica that served
+# it, and the other replicas keep serving their entries until they expire (at
+# most 2 x success-ttl). The two protections are independent: enabled turns
+# the cache off, while the probe guard stays active either way.
+connectivity:
+  # Turn the answer cache on. The probe guard stays active when it is off.
+  enabled: true
+  # The lifetime of a completed probe, including the "unreachable" conclusion.
+  success-ttl: 30s
+  # The lifetime of a transport level failure (dial error, timeout, 5xx).
+  failure-ttl: 5s
+  # The relative random spread of both TTLs, in [0, 1). It keeps the entries
+  # from expiring in lockstep after a backend restart.
+  jitter: 0.1
+  # The LRU capacity. The least recently used entry is evicted first.
+  max-entries: 1024
+  # Key the entries by the caller credential. Turning it off shares one entry
+  # between callers, which reveals the probe result of one caller to another.
+  identity-isolation: true
+  # Drop the entries of a server after a write tool changed its configuration.
+  invalidate-on-write: true
+  # The minimum interval between two real probes of the same target, counted
+  # across all callers. A probe held back while a usable answer exists is
+  # served as stale instead of failing.
+  min-interval: 5s
+  # The number of probes running at the same time across all callers. Zero
+  # means unbounded.
+  max-concurrent: 4
+
+# The process logger. Info entries go to output-paths, errors to stderr.
+log:
+  # debug | info | warn | error
+  level: info
+  # console | json
+  format: console
+  name: heimdallr-mcp
+  # stdout, stderr or a file path such as logs/mcp.log
+  output-paths: [stdout]
+  disable-stacktrace: true

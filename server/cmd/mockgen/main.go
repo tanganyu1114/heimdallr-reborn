@@ -121,6 +121,7 @@ func main() {
 		"endpoint.go",
 		"endpoints.go",
 		"transport.go",
+		"handler.go",
 		"common.go",
 		"troubleshooting_task_scheduler.go",
 		"scheduler_engine.go",

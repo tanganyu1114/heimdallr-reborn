@@ -26,6 +26,8 @@ go.sum
 /server/log/
 /server/test/
 /server/gva
+/server/mcp
+/server/mcp.exe
 /server/latest_log
 
 *.iml

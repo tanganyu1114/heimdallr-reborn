@@ -29,7 +29,7 @@ func init() {
 func generateTestToken() string {
 	j := middleware.NewJWT()
 	claims := request.CustomClaims{
-		UUID:        uuid.NewV4(),
+		UUID:        uuid.Must(uuid.NewV4()),
 		ID:          1,
 		Username:    "testuser",
 		NickName:    "Test User",

@@ -1,0 +1,2278 @@
+[
+  {
+    "name": "agent_info_get",
+    "description": "Read the agent inventory: every group with its hosts and the facts each agent reported.",
+    "group": "read",
+    "visibility": "read",
+    "inputSchema": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "groups": {
+          "description": "every group with its hosts and the facts each agent reported",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "hosts": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "agent": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "bifrost_version": {
+                          "type": "string"
+                        },
+                        "cpu": {
+                          "type": "string"
+                        },
+                        "disk": {
+                          "type": "string"
+                        },
+                        "mem": {
+                          "type": "string"
+                        },
+                        "status_list": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "name": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "type": "integer"
+                              },
+                              "version": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "status",
+                              "version"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "system": {
+                          "type": "string"
+                        },
+                        "time": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "system",
+                        "time",
+                        "cpu",
+                        "mem",
+                        "disk",
+                        "status_list",
+                        "bifrost_version"
+                      ],
+                      "type": "object"
+                    },
+                    "descrip": {
+                      "type": "string"
+                    },
+                    "ipaddr": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "ipaddr",
+                    "descrip",
+                    "status",
+                    "agent"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "hosts"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "groups"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "group_get",
+    "description": "Read one group of the inventory by identifier.",
+    "group": "read",
+    "visibility": "read",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "the identifier of the group, as group_list returns it",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "group": {
+          "additionalProperties": false,
+          "description": "the group with that identifier",
+          "properties": {
+            "CreatedAt": {
+              "type": "string"
+            },
+            "ID": {
+              "type": "integer"
+            },
+            "UpdatedAt": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "sequence": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "ID",
+            "CreatedAt",
+            "UpdatedAt",
+            "name",
+            "description",
+            "sequence"
+          ],
+          "type": [
+            "null",
+            "object"
+          ]
+        }
+      },
+      "required": [
+        "group"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "group_list",
+    "description": "Read one page of the groups of the inventory.",
+    "group": "read",
+    "visibility": "read",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "page": {
+          "description": "the page to read, starting at 1, defaults to 1",
+          "type": "integer"
+        },
+        "page_size": {
+          "description": "the number of groups per page, defaults to 20 and must not exceed 200",
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "description": "the groups of this page",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "CreatedAt": {
+                "type": "string"
+              },
+              "ID": {
+                "type": "integer"
+              },
+              "UpdatedAt": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "sequence": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ID",
+              "CreatedAt",
+              "UpdatedAt",
+              "name",
+              "description",
+              "sequence"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "type": "array"
+        },
+        "total-count": {
+          "description": "the number of groups that exist, not only the ones on this page",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "total-count",
+        "items"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "host_get",
+    "description": "Read one host of the inventory by identifier. The agent token of the host is never part of the answer.",
+    "group": "read",
+    "visibility": "read",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "the identifier of the host, as host_list returns it",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "additionalProperties": false,
+          "description": "the host with that identifier",
+          "properties": {
+            "created-at": {
+              "description": "the moment the host was registered",
+              "type": "string"
+            },
+            "description": {
+              "description": "the free text description of the host",
+              "type": "string"
+            },
+            "group-id": {
+              "description": "the identifier of the group the host belongs to",
+              "type": "integer"
+            },
+            "id": {
+              "description": "the identifier of the host",
+              "type": "integer"
+            },
+            "ipaddr": {
+              "description": "the address the agent listens on",
+              "type": "string"
+            },
+            "name": {
+              "description": "the name of the host",
+              "type": "string"
+            },
+            "port": {
+              "description": "the port the agent listens on",
+              "type": "string"
+            },
+            "sequence": {
+              "description": "the position of the host in the inventory",
+              "type": "integer"
+            },
+            "status": {
+              "description": "whether the agent of the host is online",
+              "type": "boolean"
+            },
+            "updated-at": {
+              "description": "the moment the host was last updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "created-at",
+            "updated-at",
+            "group-id",
+            "name",
+            "description",
+            "status",
+            "ipaddr",
+            "port",
+            "sequence"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "host"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "host_list",
+    "description": "Read one page of the hosts of the inventory.",
+    "group": "read",
+    "visibility": "read",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "page": {
+          "description": "the page to read, starting at 1, defaults to 1",
+          "type": "integer"
+        },
+        "page_size": {
+          "description": "the number of hosts per page, defaults to 20 and must not exceed 200",
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "description": "the hosts of this page",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "created-at": {
+                "description": "the moment the host was registered",
+                "type": "string"
+              },
+              "description": {
+                "description": "the free text description of the host",
+                "type": "string"
+              },
+              "group-id": {
+                "description": "the identifier of the group the host belongs to",
+                "type": "integer"
+              },
+              "id": {
+                "description": "the identifier of the host",
+                "type": "integer"
+              },
+              "ipaddr": {
+                "description": "the address the agent listens on",
+                "type": "string"
+              },
+              "name": {
+                "description": "the name of the host",
+                "type": "string"
+              },
+              "port": {
+                "description": "the port the agent listens on",
+                "type": "string"
+              },
+              "sequence": {
+                "description": "the position of the host in the inventory",
+                "type": "integer"
+              },
+              "status": {
+                "description": "whether the agent of the host is online",
+                "type": "boolean"
+              },
+              "updated-at": {
+                "description": "the moment the host was last updated",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "created-at",
+              "updated-at",
+              "group-id",
+              "name",
+              "description",
+              "status",
+              "ipaddr",
+              "port",
+              "sequence"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "total-count": {
+          "description": "the number of hosts that exist, not only the ones on this page",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "total-count",
+        "items"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "web_server_bin_cmd_exec",
+    "description": "Run a binary command on one web server and report its output. The most privileged tool of the service: requires confirm=true and the high privileged switch.",
+    "group": "write",
+    "visibility": "write",
+    "labels": {
+      "privilege": "high"
+    },
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "args": {
+          "description": "the command and its arguments, the first element is the binary to run",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "confirm": {
+          "description": "must be true: the call runs a command on a live host",
+          "type": "boolean"
+        },
+        "group_id": {
+          "description": "the identifier of the group that owns the web server, omit it when unknown",
+          "type": "integer"
+        },
+        "host_id": {
+          "description": "the identifier of the host that owns the web server, omit it when unknown",
+          "type": "integer"
+        },
+        "server_name": {
+          "description": "the nginx server name of the web server, as web_server_config_get_options lists it",
+          "type": "string"
+        }
+      },
+      "required": [
+        "server_name",
+        "args"
+      ],
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "stderr": {
+          "description": "the standard error of the command",
+          "type": "string"
+        },
+        "stdout": {
+          "description": "the standard output of the command",
+          "type": "string"
+        },
+        "successful": {
+          "description": "whether the command exited with a zero status",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "successful",
+        "stdout",
+        "stderr"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "web_server_config_change_enabled_state",
+    "description": "Enable or disable one context. Requires confirm=true.",
+    "group": "write",
+    "visibility": "write",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "description": "must be true: the call changes a live nginx configuration",
+          "type": "boolean"
+        },
+        "enabled": {
+          "description": "true to enable the context, false to disable it",
+          "type": "boolean"
+        },
+        "group_id": {
+          "description": "the identifier of the group that owns the web server, omit it when unknown",
+          "type": "integer"
+        },
+        "host_id": {
+          "description": "the identifier of the host that owns the web server, omit it when unknown",
+          "type": "integer"
+        },
+        "original_fingerprints": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "the fingerprints web_server_config_get returned, required for every write",
+          "type": "object"
+        },
+        "position": {
+          "additionalProperties": false,
+          "description": "the position of the context to enable or disable",
+          "properties": {
+            "config": {
+              "description": "the configuration file the context lives in, for example nginx.conf",
+              "type": "string"
+            },
+            "context_pos_path": {
+              "description": "the index of the context at each level of the file, empty for the file itself",
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "config"
+          ],
+          "type": "object"
+        },
+        "server_name": {
+          "description": "the nginx server name of the web server, as web_server_config_get_options lists it",
+          "type": "string"
+        }
+      },
+      "required": [
+        "server_name",
+        "position",
+        "enabled",
+        "original_fingerprints"
+      ],
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "message": {
+          "description": "the next step to confirm the change",
+          "type": "string"
+        },
+        "operation": {
+          "description": "the operation that was applied",
+          "type": "string"
+        },
+        "server-name": {
+          "description": "the web server the write touched",
+          "type": "string"
+        },
+        "succeeded": {
+          "description": "whether the backend applied the change",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "server-name",
+        "operation",
+        "succeeded",
+        "message"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "web_server_config_get",
+    "description": "Read the parsed configuration tree of one web server together with the fingerprints the write tools require.",
+    "group": "read",
+    "visibility": "read",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "group_id": {
+          "description": "the identifier of the group that owns the web server, omit it when unknown",
+          "type": "integer"
+        },
+        "host_id": {
+          "description": "the identifier of the host that owns the web server, omit it when unknown",
+          "type": "integer"
+        },
+        "server_name": {
+          "description": "the nginx server name of the web server, as web_server_config_get_options lists it",
+          "type": "string"
+        }
+      },
+      "required": [
+        "server_name"
+      ],
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "config": {
+          "description": "the parsed configuration tree, one object per context"
+        },
+        "original-fingerprints": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "the fingerprints of the files the configuration was parsed from, send them back to every write",
+          "type": "object"
+        }
+      },
+      "required": [
+        "config",
+        "original-fingerprints"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "web_server_config_get_context_text_lines",
+    "description": "Read one context of one configuration file as nginx text lines.",
+    "group": "read",
+    "visibility": "read",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "config": {
+          "description": "the configuration file the context lives in, for example nginx.conf",
+          "type": "string"
+        },
+        "context_pos_path": {
+          "description": "the index of the context at each level of the file, empty for the file itself",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "group_id": {
+          "description": "the identifier of the group that owns the web server, omit it when unknown",
+          "type": "integer"
+        },
+        "host_id": {
+          "description": "the identifier of the host that owns the web server, omit it when unknown",
+          "type": "integer"
+        },
+        "original_fingerprints": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "the fingerprints web_server_config_get returned; omit them to read the current configuration",
+          "type": "object"
+        },
+        "server_name": {
+          "description": "the nginx server name of the web server, as web_server_config_get_options lists it",
+          "type": "string"
+        }
+      },
+      "required": [
+        "server_name",
+        "config"
+      ],
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "lines": {
+          "description": "the configuration text, one statement per line",
+          "type": "string"
+        }
+      },
+      "required": [
+        "lines"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "web_server_config_get_included",
+    "description": "Read the configuration files the include directives of one context pull in.",
+    "group": "read",
+    "visibility": "read",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "config": {
+          "description": "the configuration file the context lives in, for example nginx.conf",
+          "type": "string"
+        },
+        "context_pos_path": {
+          "description": "the index of the context at each level of the file, empty for the file itself",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "group_id": {
+          "description": "the identifier of the group that owns the web server, omit it when unknown",
+          "type": "integer"
+        },
+        "host_id": {
+          "description": "the identifier of the host that owns the web server, omit it when unknown",
+          "type": "integer"
+        },
+        "original_fingerprints": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "the fingerprints web_server_config_get returned; omit them to read the current configuration",
+          "type": "object"
+        },
+        "server_name": {
+          "description": "the nginx server name of the web server, as web_server_config_get_options lists it",
+          "type": "string"
+        }
+      },
+      "required": [
+        "server_name",
+        "config"
+      ],
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "paths": {
+          "description": "the configuration files the include directives of the context pull in",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "paths"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "web_server_config_get_options",
+    "description": "Read the group, host and web server tree. Every targeted tool points at a web server with the group id, host id and server name read here.",
+    "group": "read",
+    "visibility": "read",
+    "inputSchema": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "options": {
+          "description": "the group, host and web server tree, pass a group id, a host id and a server name to the other tools",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "children": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "children": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "label": {
+                            "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "value"
+                        ],
+                        "type": [
+                          "null",
+                          "object"
+                        ]
+                      },
+                      "type": "array"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "value",
+                    "children"
+                  ],
+                  "type": [
+                    "null",
+                    "object"
+                  ]
+                },
+                "type": "array"
+              },
+              "label": {
+                "type": "string"
+              },
+              "value": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "label",
+              "value",
+              "children"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "options"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "web_server_config_get_text_lines",
+    "description": "Read the whole configuration of one web server as nginx text lines.",
+    "group": "read",
+    "visibility": "read",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "group_id": {
+          "description": "the identifier of the group that owns the web server, omit it when unknown",
+          "type": "integer"
+        },
+        "host_id": {
+          "description": "the identifier of the host that owns the web server, omit it when unknown",
+          "type": "integer"
+        },
+        "server_name": {
+          "description": "the nginx server name of the web server, as web_server_config_get_options lists it",
+          "type": "string"
+        }
+      },
+      "required": [
+        "server_name"
+      ],
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "lines": {
+          "description": "the configuration text, one statement per line",
+          "type": "string"
+        }
+      },
+      "required": [
+        "lines"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "web_server_config_insert_with_clone",
+    "description": "Insert a copy of an existing context at a new position. Requires confirm=true.",
+    "group": "write",
+    "visibility": "write",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "clone_context": {
+          "additionalProperties": false,
+          "description": "the context to copy",
+          "properties": {
+            "config": {
+              "description": "the configuration file the context lives in, for example nginx.conf",
+              "type": "string"
+            },
+            "context_pos_path": {
+              "description": "the index of the context at each level of the file, empty for the file itself",
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "config"
+          ],
+          "type": "object"
+        },
+        "confirm": {
+          "description": "must be true: the call changes a live nginx configuration",
+          "type": "boolean"
+        },
+        "disable_the_target": {
+          "description": "whether the copied context is inserted disabled",
+          "type": "boolean"
+        },
+        "group_id": {
+          "description": "the identifier of the group that owns the web server, omit it when unknown",
+          "type": "integer"
+        },
+        "host_id": {
+          "description": "the identifier of the host that owns the web server, omit it when unknown",
+          "type": "integer"
+        },
+        "original_fingerprints": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "the fingerprints web_server_config_get returned, required for every write",
+          "type": "object"
+        },
+        "position": {
+          "additionalProperties": false,
+          "description": "the position the copy is inserted at",
+          "properties": {
+            "config": {
+              "description": "the configuration file the context lives in, for example nginx.conf",
+              "type": "string"
+            },
+            "context_pos_path": {
+              "description": "the index of the context at each level of the file, empty for the file itself",
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "config"
+          ],
+          "type": "object"
+        },
+        "server_name": {
+          "description": "the nginx server name of the web server, as web_server_config_get_options lists it",
+          "type": "string"
+        }
+      },
+      "required": [
+        "server_name",
+        "position",
+        "clone_context",
+        "original_fingerprints"
+      ],
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "message": {
+          "description": "the next step to confirm the change",
+          "type": "string"
+        },
+        "operation": {
+          "description": "the operation that was applied",
+          "type": "string"
+        },
+        "server-name": {
+          "description": "the web server the write touched",
+          "type": "string"
+        },
+        "succeeded": {
+          "description": "whether the backend applied the change",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "server-name",
+        "operation",
+        "succeeded",
+        "message"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "web_server_config_insert_with_new",
+    "description": "Insert a newly described context at a position. Requires confirm=true.",
+    "group": "write",
+    "visibility": "write",
+    "inputSchema": {
+      "$defs": {
+        "new_context": {
+          "additionalProperties": false,
+          "properties": {
+            "children": {
+              "description": "the children of the new context, in configuration order",
+              "items": {
+                "$ref": "#/$defs/new_context"
+              },
+              "type": "array"
+            },
+            "context_type": {
+              "description": "the nginx context type, for example location, server, upstream or directive",
+              "type": "string"
+            },
+            "context_value": {
+              "description": "the value of the context, for example the location path or the directive text",
+              "type": "string"
+            },
+            "enabled": {
+              "description": "whether the new context is enabled, an enabled context is written to the configuration",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "context_type"
+          ],
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "description": "must be true: the call changes a live nginx configuration",
+          "type": "boolean"
+        },
+        "disable_the_target": {
+          "description": "whether the new context is disabled",
+          "type": "boolean"
+        },
+        "group_id": {
+          "description": "the identifier of the group that owns the web server, omit it when unknown",
+          "type": "integer"
+        },
+        "host_id": {
+          "description": "the identifier of the host that owns the web server, omit it when unknown",
+          "type": "integer"
+        },
+        "new_context": {
+          "$ref": "#/$defs/new_context",
+          "description": "the context that is written at the position"
+        },
+        "original_fingerprints": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "the fingerprints web_server_config_get returned, required for every write",
+          "type": "object"
+        },
+        "position": {
+          "additionalProperties": false,
+          "description": "the position the new context is written at",
+          "properties": {
+            "config": {
+              "description": "the configuration file the context lives in, for example nginx.conf",
+              "type": "string"
+            },
+            "context_pos_path": {
+              "description": "the index of the context at each level of the file, empty for the file itself",
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "config"
+          ],
+          "type": "object"
+        },
+        "server_name": {
+          "description": "the nginx server name of the web server, as web_server_config_get_options lists it",
+          "type": "string"
+        }
+      },
+      "required": [
+        "server_name",
+        "position",
+        "new_context",
+        "original_fingerprints"
+      ],
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "message": {
+          "description": "the next step to confirm the change",
+          "type": "string"
+        },
+        "operation": {
+          "description": "the operation that was applied",
+          "type": "string"
+        },
+        "server-name": {
+          "description": "the web server the write touched",
+          "type": "string"
+        },
+        "succeeded": {
+          "description": "whether the backend applied the change",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "server-name",
+        "operation",
+        "succeeded",
+        "message"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "web_server_config_modify_context_value",
+    "description": "Rewrite the value of one context. Requires confirm=true.",
+    "group": "write",
+    "visibility": "write",
+    "inputSchema": {
+      "$defs": {
+        "new_context": {
+          "additionalProperties": false,
+          "properties": {
+            "children": {
+              "description": "the children of the new context, in configuration order",
+              "items": {
+                "$ref": "#/$defs/new_context"
+              },
+              "type": "array"
+            },
+            "context_type": {
+              "description": "the nginx context type, for example location, server, upstream or directive",
+              "type": "string"
+            },
+            "context_value": {
+              "description": "the value of the context, for example the location path or the directive text",
+              "type": "string"
+            },
+            "enabled": {
+              "description": "whether the new context is enabled, an enabled context is written to the configuration",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "context_type"
+          ],
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "description": "must be true: the call changes a live nginx configuration",
+          "type": "boolean"
+        },
+        "disable_the_target": {
+          "description": "whether the new context is disabled",
+          "type": "boolean"
+        },
+        "group_id": {
+          "description": "the identifier of the group that owns the web server, omit it when unknown",
+          "type": "integer"
+        },
+        "host_id": {
+          "description": "the identifier of the host that owns the web server, omit it when unknown",
+          "type": "integer"
+        },
+        "new_context": {
+          "$ref": "#/$defs/new_context",
+          "description": "the context that is written at the position"
+        },
+        "original_fingerprints": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "the fingerprints web_server_config_get returned, required for every write",
+          "type": "object"
+        },
+        "position": {
+          "additionalProperties": false,
+          "description": "the position the new context is written at",
+          "properties": {
+            "config": {
+              "description": "the configuration file the context lives in, for example nginx.conf",
+              "type": "string"
+            },
+            "context_pos_path": {
+              "description": "the index of the context at each level of the file, empty for the file itself",
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "config"
+          ],
+          "type": "object"
+        },
+        "server_name": {
+          "description": "the nginx server name of the web server, as web_server_config_get_options lists it",
+          "type": "string"
+        }
+      },
+      "required": [
+        "server_name",
+        "position",
+        "new_context",
+        "original_fingerprints"
+      ],
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "message": {
+          "description": "the next step to confirm the change",
+          "type": "string"
+        },
+        "operation": {
+          "description": "the operation that was applied",
+          "type": "string"
+        },
+        "server-name": {
+          "description": "the web server the write touched",
+          "type": "string"
+        },
+        "succeeded": {
+          "description": "whether the backend applied the change",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "server-name",
+        "operation",
+        "succeeded",
+        "message"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "web_server_config_modify_with_clone",
+    "description": "Overwrite one context with a copy of another. Requires confirm=true.",
+    "group": "write",
+    "visibility": "write",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "clone_context": {
+          "additionalProperties": false,
+          "description": "the context to copy over the position",
+          "properties": {
+            "config": {
+              "description": "the configuration file the context lives in, for example nginx.conf",
+              "type": "string"
+            },
+            "context_pos_path": {
+              "description": "the index of the context at each level of the file, empty for the file itself",
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "config"
+          ],
+          "type": "object"
+        },
+        "confirm": {
+          "description": "must be true: the call changes a live nginx configuration",
+          "type": "boolean"
+        },
+        "disable_the_target": {
+          "description": "whether the overwritten context is disabled",
+          "type": "boolean"
+        },
+        "group_id": {
+          "description": "the identifier of the group that owns the web server, omit it when unknown",
+          "type": "integer"
+        },
+        "host_id": {
+          "description": "the identifier of the host that owns the web server, omit it when unknown",
+          "type": "integer"
+        },
+        "original_fingerprints": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "the fingerprints web_server_config_get returned, required for every write",
+          "type": "object"
+        },
+        "position": {
+          "additionalProperties": false,
+          "description": "the position of the context that is overwritten",
+          "properties": {
+            "config": {
+              "description": "the configuration file the context lives in, for example nginx.conf",
+              "type": "string"
+            },
+            "context_pos_path": {
+              "description": "the index of the context at each level of the file, empty for the file itself",
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "config"
+          ],
+          "type": "object"
+        },
+        "server_name": {
+          "description": "the nginx server name of the web server, as web_server_config_get_options lists it",
+          "type": "string"
+        }
+      },
+      "required": [
+        "server_name",
+        "position",
+        "clone_context",
+        "original_fingerprints"
+      ],
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "message": {
+          "description": "the next step to confirm the change",
+          "type": "string"
+        },
+        "operation": {
+          "description": "the operation that was applied",
+          "type": "string"
+        },
+        "server-name": {
+          "description": "the web server the write touched",
+          "type": "string"
+        },
+        "succeeded": {
+          "description": "whether the backend applied the change",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "server-name",
+        "operation",
+        "succeeded",
+        "message"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "web_server_config_modify_with_new",
+    "description": "Overwrite one context with a newly described one. Requires confirm=true.",
+    "group": "write",
+    "visibility": "write",
+    "inputSchema": {
+      "$defs": {
+        "new_context": {
+          "additionalProperties": false,
+          "properties": {
+            "children": {
+              "description": "the children of the new context, in configuration order",
+              "items": {
+                "$ref": "#/$defs/new_context"
+              },
+              "type": "array"
+            },
+            "context_type": {
+              "description": "the nginx context type, for example location, server, upstream or directive",
+              "type": "string"
+            },
+            "context_value": {
+              "description": "the value of the context, for example the location path or the directive text",
+              "type": "string"
+            },
+            "enabled": {
+              "description": "whether the new context is enabled, an enabled context is written to the configuration",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "context_type"
+          ],
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "description": "must be true: the call changes a live nginx configuration",
+          "type": "boolean"
+        },
+        "disable_the_target": {
+          "description": "whether the new context is disabled",
+          "type": "boolean"
+        },
+        "group_id": {
+          "description": "the identifier of the group that owns the web server, omit it when unknown",
+          "type": "integer"
+        },
+        "host_id": {
+          "description": "the identifier of the host that owns the web server, omit it when unknown",
+          "type": "integer"
+        },
+        "new_context": {
+          "$ref": "#/$defs/new_context",
+          "description": "the context that is written at the position"
+        },
+        "original_fingerprints": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "the fingerprints web_server_config_get returned, required for every write",
+          "type": "object"
+        },
+        "position": {
+          "additionalProperties": false,
+          "description": "the position the new context is written at",
+          "properties": {
+            "config": {
+              "description": "the configuration file the context lives in, for example nginx.conf",
+              "type": "string"
+            },
+            "context_pos_path": {
+              "description": "the index of the context at each level of the file, empty for the file itself",
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "config"
+          ],
+          "type": "object"
+        },
+        "server_name": {
+          "description": "the nginx server name of the web server, as web_server_config_get_options lists it",
+          "type": "string"
+        }
+      },
+      "required": [
+        "server_name",
+        "position",
+        "new_context",
+        "original_fingerprints"
+      ],
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "message": {
+          "description": "the next step to confirm the change",
+          "type": "string"
+        },
+        "operation": {
+          "description": "the operation that was applied",
+          "type": "string"
+        },
+        "server-name": {
+          "description": "the web server the write touched",
+          "type": "string"
+        },
+        "succeeded": {
+          "description": "whether the backend applied the change",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "server-name",
+        "operation",
+        "succeeded",
+        "message"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "web_server_config_move",
+    "description": "Move one context to another position. Requires confirm=true.",
+    "group": "write",
+    "visibility": "write",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "description": "must be true: the call changes a live nginx configuration",
+          "type": "boolean"
+        },
+        "group_id": {
+          "description": "the identifier of the group that owns the web server, omit it when unknown",
+          "type": "integer"
+        },
+        "host_id": {
+          "description": "the identifier of the host that owns the web server, omit it when unknown",
+          "type": "integer"
+        },
+        "moved_context": {
+          "additionalProperties": false,
+          "description": "the context to move",
+          "properties": {
+            "config": {
+              "description": "the configuration file the context lives in, for example nginx.conf",
+              "type": "string"
+            },
+            "context_pos_path": {
+              "description": "the index of the context at each level of the file, empty for the file itself",
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "config"
+          ],
+          "type": "object"
+        },
+        "original_fingerprints": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "the fingerprints web_server_config_get returned, required for every write",
+          "type": "object"
+        },
+        "position": {
+          "additionalProperties": false,
+          "description": "the position the context is moved to",
+          "properties": {
+            "config": {
+              "description": "the configuration file the context lives in, for example nginx.conf",
+              "type": "string"
+            },
+            "context_pos_path": {
+              "description": "the index of the context at each level of the file, empty for the file itself",
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "config"
+          ],
+          "type": "object"
+        },
+        "server_name": {
+          "description": "the nginx server name of the web server, as web_server_config_get_options lists it",
+          "type": "string"
+        }
+      },
+      "required": [
+        "server_name",
+        "position",
+        "moved_context",
+        "original_fingerprints"
+      ],
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "message": {
+          "description": "the next step to confirm the change",
+          "type": "string"
+        },
+        "operation": {
+          "description": "the operation that was applied",
+          "type": "string"
+        },
+        "server-name": {
+          "description": "the web server the write touched",
+          "type": "string"
+        },
+        "succeeded": {
+          "description": "whether the backend applied the change",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "server-name",
+        "operation",
+        "succeeded",
+        "message"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "web_server_config_remove",
+    "description": "Delete one context. Requires confirm=true.",
+    "group": "write",
+    "visibility": "write",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "description": "must be true: the call changes a live nginx configuration",
+          "type": "boolean"
+        },
+        "group_id": {
+          "description": "the identifier of the group that owns the web server, omit it when unknown",
+          "type": "integer"
+        },
+        "host_id": {
+          "description": "the identifier of the host that owns the web server, omit it when unknown",
+          "type": "integer"
+        },
+        "original_fingerprints": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "the fingerprints web_server_config_get returned, required for every write",
+          "type": "object"
+        },
+        "position": {
+          "additionalProperties": false,
+          "description": "the position of the context to delete",
+          "properties": {
+            "config": {
+              "description": "the configuration file the context lives in, for example nginx.conf",
+              "type": "string"
+            },
+            "context_pos_path": {
+              "description": "the index of the context at each level of the file, empty for the file itself",
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "config"
+          ],
+          "type": "object"
+        },
+        "server_name": {
+          "description": "the nginx server name of the web server, as web_server_config_get_options lists it",
+          "type": "string"
+        }
+      },
+      "required": [
+        "server_name",
+        "position",
+        "original_fingerprints"
+      ],
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "message": {
+          "description": "the next step to confirm the change",
+          "type": "string"
+        },
+        "operation": {
+          "description": "the operation that was applied",
+          "type": "string"
+        },
+        "server-name": {
+          "description": "the web server the write touched",
+          "type": "string"
+        },
+        "succeeded": {
+          "description": "whether the backend applied the change",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "server-name",
+        "operation",
+        "succeeded",
+        "message"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "web_server_config_search_context_positions",
+    "description": "Locate the contexts whose text matches the keywords, so a position can be named without reading the whole file.",
+    "group": "read",
+    "visibility": "read",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "group_id": {
+          "description": "the identifier of the group that owns the web server, omit it when unknown",
+          "type": "integer"
+        },
+        "host_id": {
+          "description": "the identifier of the host that owns the web server, omit it when unknown",
+          "type": "integer"
+        },
+        "is_only_in_current": {
+          "description": "whether only the starting positions are searched, not their children",
+          "type": "boolean"
+        },
+        "is_regexp_rule": {
+          "description": "whether keywords is a regular expression",
+          "type": "boolean"
+        },
+        "keywords": {
+          "description": "the text to look for",
+          "type": "string"
+        },
+        "original_fingerprints": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "the fingerprints web_server_config_get returned; omit them to read the current configuration",
+          "type": "object"
+        },
+        "server_name": {
+          "description": "the nginx server name of the web server, as web_server_config_get_options lists it",
+          "type": "string"
+        },
+        "starting_position_list": {
+          "description": "the positions the search starts at, empty to search the whole configuration",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "config": {
+                "description": "the configuration file the context lives in, for example nginx.conf",
+                "type": "string"
+              },
+              "context_pos_path": {
+                "description": "the index of the context at each level of the file, empty for the file itself",
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "config"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "server_name",
+        "keywords"
+      ],
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "positions": {
+          "description": "the positions of the contexts that match the keywords",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "config": {
+                "description": "the configuration file the context lives in, for example nginx.conf",
+                "type": "string"
+              },
+              "context_pos_path": {
+                "description": "the index of the context at each level of the file, empty for the file itself",
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "config"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "positions"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "web_server_config_update_config",
+    "description": "Replace the whole configuration of one web server with nginx text. Requires confirm=true.",
+    "group": "write",
+    "visibility": "write",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "description": "must be true: the call changes a live nginx configuration",
+          "type": "boolean"
+        },
+        "data": {
+          "description": "the whole configuration as nginx text, it replaces the files the server was parsed from",
+          "type": "string"
+        },
+        "group_id": {
+          "description": "the identifier of the group that owns the web server, omit it when unknown",
+          "type": "integer"
+        },
+        "host_id": {
+          "description": "the identifier of the host that owns the web server, omit it when unknown",
+          "type": "integer"
+        },
+        "original_fingerprints": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "the fingerprints web_server_config_get returned, required for every write",
+          "type": "object"
+        },
+        "server_name": {
+          "description": "the nginx server name of the web server, as web_server_config_get_options lists it",
+          "type": "string"
+        }
+      },
+      "required": [
+        "server_name",
+        "data",
+        "original_fingerprints"
+      ],
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "message": {
+          "description": "the next step to confirm the change",
+          "type": "string"
+        },
+        "operation": {
+          "description": "the operation that was applied",
+          "type": "string"
+        },
+        "server-name": {
+          "description": "the web server the write touched",
+          "type": "string"
+        },
+        "succeeded": {
+          "description": "whether the backend applied the change",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "server-name",
+        "operation",
+        "succeeded",
+        "message"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "web_server_statistics_connectivity_check",
+    "description": "Probe one proxied service and report the connectivity state of its proxy addresses. The _meta of the answer says whether the probe was cached, whether it is stale and when it was actually run.",
+    "group": "read",
+    "visibility": "read",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "config": {
+          "description": "the configuration file the context lives in, for example nginx.conf",
+          "type": "string"
+        },
+        "context_pos_path": {
+          "description": "the index of the context at each level of the file, empty for the file itself",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "group_id": {
+          "description": "the identifier of the group that owns the web server, omit it when unknown",
+          "type": "integer"
+        },
+        "host_id": {
+          "description": "the identifier of the host that owns the web server, omit it when unknown",
+          "type": "integer"
+        },
+        "server_name": {
+          "description": "the nginx server name of the web server, as web_server_config_get_options lists it",
+          "type": "string"
+        }
+      },
+      "required": [
+        "server_name",
+        "config"
+      ],
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "info": {
+          "additionalProperties": false,
+          "description": "the probed service, its proxy address carries the connectivity state",
+          "properties": {
+            "context-pos": {
+              "additionalProperties": false,
+              "properties": {
+                "config": {
+                  "type": "string"
+                },
+                "context-pos-path": {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "config",
+                "context-pos-path"
+              ],
+              "type": "object"
+            },
+            "if-condition": {
+              "type": "string"
+            },
+            "location": {
+              "type": "string"
+            },
+            "proxy-address": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "domain-name": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "resolve-err": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "code": {
+                        "type": "integer"
+                      },
+                      "error": {
+                        "type": "string"
+                      },
+                      "message": {
+                        "type": "string"
+                      }
+                    },
+                    "type": [
+                      "null",
+                      "object"
+                    ]
+                  },
+                  "sockets": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "ipv4": {
+                          "type": "string"
+                        },
+                        "port": {
+                          "type": "integer"
+                        },
+                        "tcp-connectivity": {
+                          "type": "integer"
+                        },
+                        "udp-connectivity": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "ipv4",
+                        "port",
+                        "tcp-connectivity",
+                        "udp-connectivity"
+                      ],
+                      "type": [
+                        "null",
+                        "object"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "domain-name",
+                  "port",
+                  "sockets",
+                  "resolve-err"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "proxy-original-url": {
+              "type": "string"
+            },
+            "proxy-protocol": {
+              "type": "string"
+            },
+            "proxy-service-comment": {
+              "type": "string"
+            },
+            "proxy-uri": {
+              "type": "string"
+            },
+            "server-name": {
+              "type": "string"
+            },
+            "server-port": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "server-name",
+            "server-port",
+            "location",
+            "if-condition",
+            "proxy-original-url",
+            "proxy-uri",
+            "proxy-protocol",
+            "proxy-address",
+            "proxy-service-comment",
+            "context-pos"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "info"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "web_server_statistics_export_proxy_service_info",
+    "description": "Render the proxied services of one web server as an Excel workbook, encoded in standard base64.",
+    "group": "read",
+    "visibility": "read",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "group_id": {
+          "description": "the identifier of the group that owns the web server, omit it when unknown",
+          "type": "integer"
+        },
+        "host_id": {
+          "description": "the identifier of the host that owns the web server, omit it when unknown",
+          "type": "integer"
+        },
+        "server_name": {
+          "description": "the nginx server name of the web server, as web_server_config_get_options lists it",
+          "type": "string"
+        }
+      },
+      "required": [
+        "server_name"
+      ],
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "file-name": {
+          "description": "the name to write the workbook under",
+          "type": "string"
+        },
+        "workbook": {
+          "description": "the workbook encoded in standard base64",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file-name",
+        "workbook"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "web_server_statistics_get_proxy_service_info",
+    "description": "Read every proxied service of one web server with the position of its proxy_pass.",
+    "group": "read",
+    "visibility": "read",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "group_id": {
+          "description": "the identifier of the group that owns the web server, omit it when unknown",
+          "type": "integer"
+        },
+        "host_id": {
+          "description": "the identifier of the host that owns the web server, omit it when unknown",
+          "type": "integer"
+        },
+        "server_name": {
+          "description": "the nginx server name of the web server, as web_server_config_get_options lists it",
+          "type": "string"
+        }
+      },
+      "required": [
+        "server_name"
+      ],
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "description": "every proxied service the configuration of the web server declares",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "context-pos": {
+                "additionalProperties": false,
+                "properties": {
+                  "config": {
+                    "type": "string"
+                  },
+                  "context-pos-path": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "config",
+                  "context-pos-path"
+                ],
+                "type": "object"
+              },
+              "if-condition": {
+                "type": "string"
+              },
+              "location": {
+                "type": "string"
+              },
+              "proxy-address": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "domain-name": {
+                      "type": "string"
+                    },
+                    "port": {
+                      "type": "integer"
+                    },
+                    "resolve-err": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "type": "integer"
+                        },
+                        "error": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "type": [
+                        "null",
+                        "object"
+                      ]
+                    },
+                    "sockets": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "ipv4": {
+                            "type": "string"
+                          },
+                          "port": {
+                            "type": "integer"
+                          },
+                          "tcp-connectivity": {
+                            "type": "integer"
+                          },
+                          "udp-connectivity": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "ipv4",
+                          "port",
+                          "tcp-connectivity",
+                          "udp-connectivity"
+                        ],
+                        "type": [
+                          "null",
+                          "object"
+                        ]
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "domain-name",
+                    "port",
+                    "sockets",
+                    "resolve-err"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "proxy-original-url": {
+                "type": "string"
+              },
+              "proxy-protocol": {
+                "type": "string"
+              },
+              "proxy-service-comment": {
+                "type": "string"
+              },
+              "proxy-uri": {
+                "type": "string"
+              },
+              "server-name": {
+                "type": "string"
+              },
+              "server-port": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "server-name",
+              "server-port",
+              "location",
+              "if-condition",
+              "proxy-original-url",
+              "proxy-uri",
+              "proxy-protocol",
+              "proxy-address",
+              "proxy-service-comment",
+              "context-pos"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    }
+  }
+]

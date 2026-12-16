@@ -122,7 +122,7 @@ func newClientWithMiddlewares(ctx context.Context, client *http.Client, baseURL 
 //     clients with different credentials isolated from each other:
 //
 //     client, err := v1.NewClientWithMiddlewares(addr, httpClient, map[string]mwclientv1.Middleware{
-//         mwauthv1.MiddlewareName: mwauthv1.AuthMiddleware(apiKey, apiSecret, 60),
+//     mwauthv1.MiddlewareName: mwauthv1.AuthMiddleware(apiKey, apiSecret, 60),
 //     })
 //
 //   - Registering the middleware globally with mwclientv1.Register still works
@@ -166,6 +166,35 @@ func NewClientWithMiddlewares(baseURL string, httpClient *http.Client, mws map[s
 	}
 
 	return newClientWithMiddlewares(clientContext, httpClient, baseURL, mws)
+}
+
+// NewClientWithMiddlewaresAndContext creates a new Heimdallr API client bound to
+// the given context instead of the process wide context of SetClientContext.
+//
+// The services of the client capture the context they are built with, so a
+// process that serves many callers has to build one client per request. That is
+// what this constructor is for: put the credential of the caller into ctx, for
+// instance under mwauthv1.RequestTokenKey, build the client here and every
+// request of that client carries that credential and only that one. The context
+// is never stored in a shared place, two calls never see each other.
+//
+// The other arguments behave like NewClientWithMiddlewares, which this function
+// delegates to. A nil httpClient becomes an http.ClientOptions without timeout and a
+// nil ctx becomes context.Background.
+func NewClientWithMiddlewaresAndContext(
+	ctx context.Context,
+	httpClient *http.Client,
+	baseURL string,
+	mws map[string]mwclientv1.Middleware,
+) (*Client, error) {
+	if httpClient == nil {
+		httpClient = &http.Client{}
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	return newClientWithMiddlewares(ctx, httpClient, baseURL, mws)
 }
 
 // SetClientContext sets the global client context

@@ -34,6 +34,24 @@ const (
 	refreshFailureTTL = time.Second
 )
 
+// Sentinels of the pass through mode.
+//
+// They are exported because the caller of the client maps them onto the error
+// codes of the service it answers for, and that mapping must not depend on the
+// wording of a message.
+var (
+	// ErrCallerTokenMissing is returned in pass through mode when the context of
+	// the request carries no credential of the caller.
+	ErrCallerTokenMissing = errors.New("the caller credential is missing from the request context")
+
+	// ErrCallerTokenRejected is returned in pass through mode when the Heimdallr
+	// server rejected the credential of the caller and the failure is only
+	// visible in the body of an otherwise successful response. The middleware
+	// never logs in and never replays the request on behalf of the caller, so
+	// the caller has to obtain a new token itself.
+	ErrCallerTokenRejected = errors.New("the Heimdallr server rejected the caller credential")
+)
+
 type authMiddleware struct {
 	txp        txpclientv1.Factory
 	apiKey     string
@@ -59,6 +77,12 @@ type authMiddleware struct {
 // fallback is applied here, a value lower than or equal to 0 makes the
 // middleware re-authenticate on every request. CompletedConfig.NewClient falls
 // back to defaultAuthBufferTime when the configured value is not positive.
+//
+// An empty credential pair selects the pass through mode: the middleware sends
+// the token found in the context of the request under RequestTokenKey, never
+// logs in, never caches a token and never replays a request, so a client that
+// serves many callers cannot leak the credential of one of them into another.
+// bufferTime is unused in that mode.
 func AuthMiddleware(apiKey, apiSecret string, bufferTime int64) middleware.Middleware {
 	return func(factory txpclientv1.Factory) txpclientv1.Factory {
 		return &authMiddleware{
@@ -68,6 +92,15 @@ func AuthMiddleware(apiKey, apiSecret string, bufferTime int64) middleware.Middl
 			bufferTime: bufferTime,
 		}
 	}
+}
+
+// passthrough reports whether the middleware sends the credential of the caller
+// instead of logging a service account in.
+//
+// The mode is selected by an empty credential pair, the only construction
+// CompletedConfig.NewClient uses when Config.PassthroughToken is set.
+func (a *authMiddleware) passthrough() bool {
+	return a.apiKey == "" && a.apiSecret == ""
 }
 
 func (a *authMiddleware) SysUsers() txpclientv1.SysUserTransport {
@@ -322,6 +355,17 @@ func (a *authMiddleware) forceRefreshToken(staleToken string) error {
 }
 
 func (a *authMiddleware) injectTokenToContext(ctx context.Context) (context.Context, error) {
+	if a.passthrough() {
+		// The credential of the caller travels with the request and is reused as
+		// is. Logging in here would authenticate the process instead of the
+		// caller, and overwriting the value would send the request of one caller
+		// with the credential of another one.
+		if token, ok := ctx.Value(RequestTokenKey).(string); ok && token != "" {
+			return ctx, nil
+		}
+		return ctx, ErrCallerTokenMissing
+	}
+
 	if err := a.ensureValidToken(); err != nil {
 		logV1.Errorf("failed to inject token to context: %v", err)
 		return ctx, err
@@ -363,6 +407,15 @@ func (a *authMiddleware) handleTokenRefreshFromResponse(ctx context.Context, res
 		return ctx
 	}
 	newExpiresAt := normalizeExpiresAt(parsedExpiresAt)
+
+	if a.passthrough() {
+		// The rotated token belongs to one caller only. Caching it in the shared
+		// state of the middleware would hand the credential of that caller to
+		// every other caller of the process, so the caller has to pick the new
+		// token up itself.
+		logV1.Debugf("the Heimdallr server rotated the caller token, it is not cached in pass through mode")
+		return ctx
+	}
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -480,6 +533,18 @@ func wrapWithAuthAndRetry[REQ any, RESP any](mw *authMiddleware, clientBuilder h
 
 				response, err = ep(ctx, request)
 				if !retryOnAuthFailure || !authFailureDetected(status.statusCode, response, err) {
+					return
+				}
+
+				// Pass through mode owns no credential to renew: logging a service
+				// account in and replaying the request would turn the failure of the
+				// caller into a success under another identity. The rejection is
+				// reported as is, or as the sentinel when the server only answered
+				// with a business code inside the body.
+				if mw.passthrough() {
+					if err == nil {
+						err = ErrCallerTokenRejected
+					}
 					return
 				}
 

@@ -21,6 +21,13 @@ type Config struct {
 	// the cached token is lower than this value. Values lower than or equal to
 	// 0 fall back to defaultAuthBufferTime.
 	AuthBufferTime int64
+	// PassthroughToken builds a client that speaks for its caller instead of
+	// for itself: every request is sent with the token found in its context
+	// under mwauthv1.RequestTokenKey and no credential is ever cached. It is the
+	// mode a service uses to forward the credential of the user it answers for.
+	// APIKey and APISecret are ignored when it is set, a client either speaks for
+	// itself or for its caller.
+	PassthroughToken bool
 }
 
 // CompletedConfig holds the completed configuration
@@ -42,17 +49,25 @@ func (c *Config) Complete() CompletedConfig {
 // configurations stay isolated from each other.
 //
 // When APIKey and APISecret are both empty no authentication middleware is
-// added and the returned client sends no X-Token header.
+// added and the returned client sends no X-Token header, unless
+// Config.PassthroughToken is set: the middleware is then bound with an empty
+// credential pair, which selects its pass through mode.
 func (cc CompletedConfig) NewClient() (*Client, error) {
 	mws := make(map[string]mwclientv1.Middleware)
-	if cc.APIKey != "" && cc.APISecret != "" {
+	if cc.PassthroughToken || (cc.APIKey != "" && cc.APISecret != "") {
 		bt := cc.AuthBufferTime
 		if bt <= 0 {
 			bt = defaultAuthBufferTime
 		}
 		// The auth middleware is bound to this client instance only, so that
 		// credentials and token caches are never shared between clients.
-		mws[mwauthv1.MiddlewareName] = mwauthv1.AuthMiddleware(cc.APIKey, cc.APISecret, bt)
+		apiKey, apiSecret := cc.APIKey, cc.APISecret
+		if cc.PassthroughToken {
+			// The empty pair is the pass through mode of the middleware, see
+			// mwauthv1.AuthMiddleware.
+			apiKey, apiSecret = "", ""
+		}
+		mws[mwauthv1.MiddlewareName] = mwauthv1.AuthMiddleware(apiKey, apiSecret, bt)
 	}
 	return NewClientWithMiddlewares(cc.ServerAddress, &http.Client{Timeout: cc.Timeout}, mws)
 }

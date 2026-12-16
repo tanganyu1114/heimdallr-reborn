@@ -24,7 +24,7 @@ func Register(u model.SysUser) (err error, userInter model.SysUser) {
 	}
 	// 否则 附加uuid 密码md5简单加密 注册
 	u.Password = utils.MD5V([]byte(u.Password))
-	u.UUID = uuid.NewV4()
+	u.UUID = uuid.Must(uuid.NewV4())
 	err = global.GVA_DB.Create(&u).Error
 	return err, u
 }
