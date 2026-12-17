@@ -47,7 +47,7 @@ mcp:
   session-idle-timeout-minutes: 5
   server-name: heimdallr-mcp
   server-version: 0.1.0
-  instructions: "Heimdallr nginx configuration and connectivity toolset."
+  instructions: "Heimdallr nginx configuration and connectivity toolset.\n\n中文：海姆达尔的 nginx 配置与连通性工具集。"
   # The accepted initialize protocol versions. Empty accepts every version the
   # MCP SDK supports; a non-empty list can only narrow that table, never extend
   # it.

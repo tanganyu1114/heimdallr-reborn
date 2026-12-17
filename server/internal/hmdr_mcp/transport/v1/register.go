@@ -103,13 +103,13 @@ func NewMethodRegistrations(txp Factory) []mcpregisterv1.MethodRegistration {
 	endpoints := txp.Endpoints()
 	registrations = append(registrations,
 		readResource(handlerv1.AgentsResource(endpoints), "agents", wirev1.AgentsResourceURI,
-			"The agent inventory: every group with its hosts and the facts each agent reported."),
+			"The agent inventory: every group with its hosts and the facts each agent reported.\n\n中文：agent 清单：每个分组及其主机，以及各 agent 上报的运行信息。"),
 		readResource(handlerv1.GroupsResource(endpoints), "groups", wirev1.GroupsResourceURI,
-			"The groups of the inventory, the first 100 of them."),
+			"The groups of the inventory, the first 100 of them.\n\n中文：清单中的分组，最多返回前 100 个。"),
 		readResource(handlerv1.HostsResource(endpoints), "hosts", wirev1.HostsResourceURI,
-			"The hosts of the inventory, the first 100 of them. The agent token of a host is never part of the answer."),
+			"The hosts of the inventory, the first 100 of them. The agent token of a host is never part of the answer.\n\n中文：清单中的主机，最多返回前 100 台。响应永远不会包含主机的 agent token。"),
 		readResource(handlerv1.WebServersResource(endpoints), "web-servers", wirev1.WebServersResourceURI,
-			"The group, host and web server tree the targeted tools point at."),
+			"The group, host and web server tree the targeted tools point at.\n\n中文：定向工具所指向的分组、主机与 Web 服务器树。"),
 	)
 
 	// Prompt.
@@ -117,7 +117,7 @@ func NewMethodRegistrations(txp Factory) []mcpregisterv1.MethodRegistration {
 		wirev1.DiagnoseProxyConnectivityPrompt,
 		&mcp.Prompt{
 			Name:        wirev1.DiagnoseProxyConnectivityPrompt,
-			Description: "Walk through the tools that tell a broken upstream from a broken proxy_pass configuration.",
+			Description: "Walk through the tools that tell a broken upstream from a broken proxy_pass configuration.\n\n中文：引导依次调用相关工具，区分上游故障与 proxy_pass 配置错误。",
 		},
 		handlerv1.DiagnoseProxyConnectivity(),
 	).WithMetadata(readMetadata()))

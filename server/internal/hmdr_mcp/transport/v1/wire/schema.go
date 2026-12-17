@@ -30,27 +30,27 @@ func NewContextToolInputSchema() *jsonschema.Schema {
 		Properties: map[string]*jsonschema.Schema{
 			"group_id": {
 				Type:        "integer",
-				Description: "the identifier of the group that owns the web server, omit it when unknown",
+				Description: "the identifier of the group that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的分组标识符，未知时可省略",
 			},
 			"host_id": {
 				Type:        "integer",
-				Description: "the identifier of the host that owns the web server, omit it when unknown",
+				Description: "the identifier of the host that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的主机标识符，未知时可省略",
 			},
 			"server_name": {
 				Type:        "string",
-				Description: "the nginx server name of the web server, as web_server_config_get_options lists it",
+				Description: "the nginx server name of the web server, as web_server_config_get_options lists it\n\n中文：Web 服务器的 nginx server 名称，与 web_server_config_get_options 列出的值一致",
 			},
 			"position": {
 				Type:        "object",
-				Description: "the position the new context is written at",
+				Description: "the position the new context is written at\n\n中文：新上下文写入的位置",
 				Properties: map[string]*jsonschema.Schema{
 					"config": {
 						Type:        "string",
-						Description: "the configuration file the context lives in, for example nginx.conf",
+						Description: "the configuration file the context lives in, for example nginx.conf\n\n中文：上下文所在的配置文件，例如 nginx.conf",
 					},
 					"context_pos_path": {
 						Type:        "array",
-						Description: "the index of the context at each level of the file, empty for the file itself",
+						Description: "the index of the context at each level of the file, empty for the file itself\n\n中文：上下文在文件各层级中的索引路径，空数组表示文件本身",
 						Items:       &jsonschema.Schema{Type: "integer"},
 					},
 				},
@@ -59,20 +59,20 @@ func NewContextToolInputSchema() *jsonschema.Schema {
 			},
 			"new_context": {
 				Ref:         "#/$defs/" + newContextDefinition,
-				Description: "the context that is written at the position",
+				Description: "the context that is written at the position\n\n中文：写入该位置的上下文",
 			},
 			"disable_the_target": {
 				Type:        "boolean",
-				Description: "whether the new context is disabled",
+				Description: "whether the new context is disabled\n\n中文：新上下文是否处于禁用状态",
 			},
 			"original_fingerprints": {
 				Type:                 "object",
-				Description:          "the fingerprints web_server_config_get returned, required for every write",
+				Description:          "the fingerprints web_server_config_get returned, required for every write\n\n中文：web_server_config_get 返回的指纹，每次写操作都必须提供",
 				AdditionalProperties: &jsonschema.Schema{Type: "string"},
 			},
 			"confirm": {
 				Type:        "boolean",
-				Description: "must be true: the call changes a live nginx configuration",
+				Description: "must be true: the call changes a live nginx configuration\n\n中文：必须为 true：该调用会修改正在运行的 nginx 配置",
 			},
 		},
 		Required:             []string{"server_name", "position", "new_context", "original_fingerprints"},
@@ -87,19 +87,19 @@ func newContextNodeSchema() *jsonschema.Schema {
 		Properties: map[string]*jsonschema.Schema{
 			"enabled": {
 				Type:        "boolean",
-				Description: "whether the new context is enabled, an enabled context is written to the configuration",
+				Description: "whether the new context is enabled, an enabled context is written to the configuration\n\n中文：新上下文是否启用，启用的上下文会写入配置",
 			},
 			"context_type": {
 				Type:        "string",
-				Description: "the nginx context type, for example location, server, upstream or directive",
+				Description: "the nginx context type, for example location, server, upstream or directive\n\n中文：nginx 上下文类型，例如 location、server、upstream 或 directive",
 			},
 			"context_value": {
 				Type:        "string",
-				Description: "the value of the context, for example the location path or the directive text",
+				Description: "the value of the context, for example the location path or the directive text\n\n中文：上下文的值，例如 location 路径或 directive 指令文本",
 			},
 			"children": {
 				Type:        "array",
-				Description: "the children of the new context, in configuration order",
+				Description: "the children of the new context, in configuration order\n\n中文：新上下文的子节点，按配置中的顺序排列",
 				Items:       &jsonschema.Schema{Ref: "#/$defs/" + newContextDefinition},
 			},
 		},

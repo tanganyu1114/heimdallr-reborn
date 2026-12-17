@@ -84,7 +84,7 @@ func NewOptions() *Options {
 	servingOptions.SessionIdleTimeoutMinutes = 5
 	servingOptions.ServerName = "heimdallr-mcp"
 	servingOptions.ServerVersion = "0.1.0"
-	servingOptions.Instructions = "Heimdallr nginx configuration and connectivity toolset."
+	servingOptions.Instructions = "Heimdallr nginx configuration and connectivity toolset.\n\n中文：海姆达尔的 nginx 配置与连通性工具集。"
 
 	insecureOptions := cbgenericoptions.NewInsecureServingOptions[svcv1.Factory, storev1.Factory]()
 	insecureOptions.BindPort = 8890
