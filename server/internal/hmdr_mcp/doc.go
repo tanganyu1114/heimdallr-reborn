@@ -28,8 +28,12 @@
 // hooks.go, server.go and config is the single place where the layers meet.
 //
 // One invariant deserves repeating at the package level: the caller credential
-// is never cached, never stored in a session and never part of a tool input.
-// Every request rebuilds the SDK client with the credential of that request,
-// because the SDK binds its context at construction time; reusing a client
-// would leak one caller's identity into another caller's call.
+// is never part of a tool input, never written to disk and never written to a
+// log line. Every request rebuilds the SDK client with the credential of that
+// request, because the SDK binds its context at construction time; reusing a
+// client would leak one caller's identity into another caller's call. When the
+// elicitation sign-in is enabled, the only credential state the process keeps
+// is the in-memory association between an MCP session and the token the user
+// obtained through the authorization page; account passwords and verification
+// answers never reach the process.
 package hmdrmcp

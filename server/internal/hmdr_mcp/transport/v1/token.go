@@ -26,6 +26,10 @@ const resourcesReadMethod = "resources/read"
 //
 // It also installs the meta holder the store fills with the provenance of a
 // connectivity answer and the result enhancer publishes.
+//
+// The outer session authentication middleware may already have injected a
+// session credential into the context; a request without an explicit token
+// leaves the context untouched so the injected credential survives.
 func NewTokenEnricher() mcpcontrolv1.RequestCtxEnricher {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (context.Context, error) {
 		if mcpapiv1.MetaHolderFromContext(ctx) == nil {
@@ -43,7 +47,9 @@ func NewTokenEnricher() mcpcontrolv1.RequestCtxEnricher {
 // credential into the context of the ones that have it.
 //
 // The resource path has neither an enricher nor an error encoder, so a missing
-// credential can only be refused as a protocol error here. Tools/call,
+// credential can only be refused as a protocol error here. The explicit token
+// of the request wins; when it is absent, a session credential injected by the
+// outer session authentication middleware is accepted as is. Tools/call,
 // initialize, the list methods and prompts/get pass through untouched: the
 // list methods expose no inventory data and the prompt is static.
 func NewTokenGuard() mcp.Middleware {
@@ -56,13 +62,15 @@ func NewTokenGuard() mcp.Middleware {
 			if !ok {
 				return next(ctx, method, req)
 			}
-			callerToken, found := token.FromServerRequest(readRequest)
-			if !found {
-				return nil, code.WithCode(code.ErrAuthTokenMissing,
-					"the resource read carries no Heimdallr token; send it in the %s header or as a bearer token",
-					token.HeaderName)
+			if callerToken, found := token.FromServerRequest(readRequest); found {
+				return next(token.WithContext(ctx, callerToken), method, req)
 			}
-			return next(token.WithContext(ctx, callerToken), method, req)
+			if _, found := token.FromContext(ctx); found {
+				return next(ctx, method, req)
+			}
+			return nil, code.WithCode(code.ErrAuthTokenMissing,
+				"the resource read carries no Heimdallr token; send it in the %s header or as a bearer token",
+				token.HeaderName)
 		}
 	}
 }

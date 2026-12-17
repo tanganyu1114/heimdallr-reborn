@@ -22,10 +22,12 @@ import (
 // (the business side of the pipeline included), creates the downstream
 // dependencies of the store layer from their completed configuration (the
 // constructor of the shared API client and the connectivity cache) and hands
-// both over to the business hooks, which build the five layers. The generic
-// server owns the SDK, the JSON-RPC handling, the session lifecycle and the
-// graceful shutdown; the hooks own the shared HTTP client and release it on
-// shutdown.
+// both over to the business hooks, which build the five layers. When the
+// elicitation sign-in is enabled, the session authentication mounts its
+// authorization routes and receive middleware before the configuration is
+// completed. The generic server owns the SDK, the JSON-RPC handling, the
+// session lifecycle and the graceful shutdown; the hooks own the shared HTTP
+// client and release it on shutdown.
 func createHeimdallrMCPServer(cfg *config.Config) (*genericserver.GenericMCPServer[txpv1.Factory, epv1.EndpointsFactory, svcv1.Factory, storev1.Factory], error) {
 	logV1.Debug("create Heimdallr MCP server...")
 
@@ -44,11 +46,25 @@ func createHeimdallrMCPServer(cfg *config.Config) (*genericserver.GenericMCPServ
 	logV1.Debug("resolving the downstream API client configuration...")
 	clientCC := cfg.ClientOptions.Complete().ToCompletedConfig()
 
+	// Session authentication must be installed before Complete, which copies
+	// the extra route and receive middleware slices once. With auth disabled
+	// the state stays nil and the behavior is unchanged.
+	var authState *sessionAuth
+	authCC := cfg.Auth.Complete().ToCompletedConfig()
+	if authCC.Enabled {
+		logV1.Debug("installing the elicitation session authentication...")
+		installed, err := newSessionAuth(serverConfig, authCC, clientCC)
+		if err != nil {
+			return nil, err
+		}
+		authState = installed
+	}
+
 	logV1.Debug("creating the connectivity cache...")
 	answers := newConnectivityCache(cfg.ConnectivityOptions.Complete())
 
 	completed := serverConfig.Complete()
-	hooks := newBizHooks(clientCC.BaseURL, clientCC.NewClient, answers, cfg.Methods.RequireConfirm)
+	hooks := newBizHooks(clientCC.BaseURL, clientCC.NewClient, answers, cfg.Methods.RequireConfirm, authState)
 
 	logV1.Debug("Heimdallr MCP server created successfully")
 	return completed.NewMCPServer(context.Background(), hooks), nil

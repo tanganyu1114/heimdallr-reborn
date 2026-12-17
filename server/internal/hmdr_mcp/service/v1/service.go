@@ -159,7 +159,9 @@ func (f *serviceFactory) WebServerBinCMDs() WebServerBinCMDService {
 // path and the receive middleware refuses it on the resource path; the check is
 // repeated here because the service is the last place that can turn a missing
 // credential into the documented error code instead of an unauthenticated
-// outbound request.
+// outbound request. The credential may come from the request headers or from
+// the session credential the elicitation sign-in bound in memory; either way
+// it reaches this layer through the request context only.
 func requireToken(ctx context.Context) error {
 	_, err := token.Require(ctx)
 	return err

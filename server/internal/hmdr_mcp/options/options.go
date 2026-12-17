@@ -6,9 +6,10 @@
 // that the file leaves out keeps its documented default instead of a zero
 // value. The generic sections (server, mcp, insecure) are the framework-owned
 // option groups and are forwarded to the server configuration; the business
-// sections (client, methods, connectivity, log) describe what the service
-// publishes and how it behaves, install the business pipeline as part of
-// ApplyTo, and hand their resolved values to the assembly in the root package.
+// sections (client, methods, connectivity, auth, log) describe what the
+// service publishes and how it behaves, install the business pipeline as part
+// of ApplyTo, and hand their resolved values to the assembly in the root
+// package.
 package options
 
 import (
@@ -44,6 +45,7 @@ type Options struct {
 	ClientOptions       *ClientOptions       `json:"client" mapstructure:"client"`
 	Methods             *MethodsOptions      `json:"methods"      mapstructure:"methods"`
 	ConnectivityOptions *ConnectivityOptions `json:"connectivity" mapstructure:"connectivity"`
+	Auth                *AuthOptions         `json:"auth"          mapstructure:"auth"`
 	Log                 *LogOptions          `json:"log"          mapstructure:"log"`
 }
 
@@ -94,6 +96,7 @@ func NewOptions() *Options {
 		ClientOptions:           NewClientOptions(),
 		Methods:                 NewMethodsOptions(),
 		ConnectivityOptions:     NewConnectivityOptions(),
+		Auth:                    NewAuthOptions(),
 		Log:                     NewLogOptions(),
 	}
 }
@@ -110,6 +113,7 @@ func (o *Options) Complete() error {
 	// forms.
 	o.ClientOptions.Complete()
 	o.ConnectivityOptions.Complete()
+	o.Auth.Complete()
 	errs = append(errs, o.Methods.Complete())
 	errs = append(errs, o.Log.Complete())
 

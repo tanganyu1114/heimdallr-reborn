@@ -17,7 +17,10 @@ const (
 of Heimdallr as MCP tools, resources and a prompt over Streamable HTTP.
 
 The process holds no database and no service account: every answer is read from
-the Heimdallr API server with the credential of the MCP caller.
+the Heimdallr API server with the credential of the MCP caller. When the
+elicitation sign-in is enabled, the token obtained through the authorization
+page is kept only in memory, associated with the MCP session that signed in;
+account passwords are never stored, logged or written to disk.
 
 The YAML file carries the values; the generic flags only adjust one run of it.`
 )

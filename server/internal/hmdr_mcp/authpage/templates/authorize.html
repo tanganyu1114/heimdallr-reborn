@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Heimdallr MCP 授权登录</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: #f4f6f8;
+    color: #1f2933;
+  }
+  .card {
+    width: min(420px, calc(100vw - 32px));
+    padding: 28px 28px 22px;
+    border-radius: 10px;
+    background: #ffffff;
+    box-shadow: 0 8px 28px rgba(15, 23, 42, 0.12);
+  }
+  h1 { margin: 0 0 8px; font-size: 20px; font-weight: 600; }
+  .hint { margin: 0 0 18px; font-size: 13px; line-height: 1.5; color: #52606d; }
+  form { display: flex; flex-direction: column; gap: 14px; }
+  label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #334e68; }
+  input {
+    width: 100%;
+    height: 38px;
+    padding: 0 10px;
+    border: 1px solid #cbd2d9;
+    border-radius: 6px;
+    font-size: 14px;
+    background: #ffffff;
+    color: inherit;
+  }
+  input:focus { outline: 2px solid #2f6fed; outline-offset: 1px; border-color: #2f6fed; }
+  .captcha-row { display: flex; align-items: center; gap: 10px; }
+  .captcha-row input { flex: 1; }
+  #captcha-image {
+    width: 116px;
+    height: 38px;
+    flex: none;
+    border: 1px solid #cbd2d9;
+    border-radius: 6px;
+    cursor: pointer;
+    object-fit: cover;
+    background: #f8fafc;
+  }
+  button {
+    height: 40px;
+    margin-top: 4px;
+    border: 0;
+    border-radius: 6px;
+    background: #2f6fed;
+    color: #ffffff;
+    font-size: 15px;
+    cursor: pointer;
+  }
+  button:disabled { opacity: 0.6; cursor: not-allowed; }
+  .message { min-height: 20px; margin: 14px 0 0; font-size: 13px; line-height: 1.5; word-break: break-word; }
+  .message.success { color: #1a7f37; }
+  .message.error { color: #c62828; }
+</style>
+</head>
+<body>
+<main class="card">
+  <h1>Heimdallr 授权登录</h1>
+  <p class="hint">登录成功后，请返回 MCP 对话继续操作。账号凭据仅在浏览器内加密，不会以明文经过 MCP 服务。</p>
+  <form id="login-form" autocomplete="off">
+    <label>用户名
+      <input id="username" name="username" type="text" required>
+    </label>
+    <label>密码
+      <input id="password" name="password" type="password" required>
+    </label>
+    <label>验证码
+      <span class="captcha-row">
+        <input id="captcha" name="captcha" type="text" required>
+        <img id="captcha-image" alt="验证码" title="点击刷新验证码">
+      </span>
+    </label>
+    <button id="submit-button" type="submit">登 录</button>
+  </form>
+  <p id="message" class="message" role="alert"></p>
+</main>
+<script src="assets/jsencrypt.min.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var eid = new URLSearchParams(window.location.search).get('eid') || '';
+  var form = document.getElementById('login-form');
+  var usernameInput = document.getElementById('username');
+  var passwordInput = document.getElementById('password');
+  var captchaInput = document.getElementById('captcha');
+  var captchaImage = document.getElementById('captcha-image');
+  var submitButton = document.getElementById('submit-button');
+  var messageElement = document.getElementById('message');
+
+  var state = {
+    captchaId: '',
+    publicKey: '',
+    challenge: '',
+    submitting: false
+  };
+
+  function endpoint(path) {
+    return path + '?eid=' + encodeURIComponent(eid);
+  }
+
+  function setMessage(text, kind) {
+    messageElement.textContent = text || '';
+    messageElement.className = 'message' + (kind ? ' ' + kind : '');
+  }
+
+  // postJSON sends the encrypted payload to the MCP proxy; no cookie is sent.
+  function postJSON(path, payload) {
+    return fetch(endpoint(path), {
+      method: 'POST',
+      credentials: 'omit',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload || {})
+    }).then(function (response) {
+      return response.json().catch(function () {
+        return {};
+      }).then(function (data) {
+        if (!response.ok) {
+          var message = (data && typeof data.msg === 'string' && data.msg) ||
+            ('请求失败（HTTP ' + response.status + '）');
+          return { code: response.status, msg: message, data: data && data.data };
+        }
+        return data || {};
+      });
+    });
+  }
+
+  function fetchPublicKey() {
+    return postJSON('api/public-key', { captchaId: state.captchaId }).then(function (data) {
+      if (data.code !== 0 || !data.data) {
+        throw new Error(data.msg || '获取公钥失败');
+      }
+      state.publicKey = data.data.publicKey || '';
+      state.challenge = data.data.challenge || '';
+    });
+  }
+
+  function refreshCaptcha() {
+    state.captchaId = '';
+    state.publicKey = '';
+    state.challenge = '';
+    captchaImage.removeAttribute('src');
+    return postJSON('api/captcha', {}).then(function (data) {
+      if (data.code !== 0 || !data.data) {
+        throw new Error(data.msg || '获取验证码失败');
+      }
+      state.captchaId = data.data.captchaId || '';
+      if (data.data.picPath) {
+        captchaImage.src = data.data.picPath;
+      }
+      return fetchPublicKey();
+    }).catch(function (error) {
+      setMessage(error && error.message ? error.message : '获取验证码失败', 'error');
+    });
+  }
+
+  function encryptLoginData() {
+    if (!state.publicKey || !state.challenge || typeof window.JSEncrypt !== 'function') {
+      return null;
+    }
+    var encryptor = new window.JSEncrypt();
+    encryptor.setPublicKey(state.publicKey);
+    var payload = {
+      username: usernameInput.value.trim(),
+      password: passwordInput.value,
+      captcha: captchaInput.value.trim(),
+      captchaId: state.captchaId,
+      challenge: state.challenge
+    };
+    var encrypted = encryptor.encrypt(JSON.stringify(payload));
+    // Wipe the clear text fields as soon as the ciphertext exists.
+    passwordInput.value = '';
+    captchaInput.value = '';
+    return encrypted || null;
+  }
+
+  function setSubmitting(submitting) {
+    state.submitting = submitting;
+    submitButton.disabled = submitting;
+  }
+
+  function lockForm() {
+    usernameInput.disabled = true;
+    passwordInput.disabled = true;
+    captchaInput.disabled = true;
+    submitButton.disabled = true;
+  }
+
+  form.addEventListener('submit', function (event) {
+    event.preventDefault();
+    if (state.submitting) {
+      return;
+    }
+    var username = usernameInput.value.trim();
+    var password = passwordInput.value;
+    var captcha = captchaInput.value.trim();
+    if (!username || !password || !captcha) {
+      setMessage('请完整填写用户名、密码和验证码', 'error');
+      return;
+    }
+    setMessage('', '');
+    var encrypted = encryptLoginData();
+    if (!encrypted) {
+      setMessage('加密初始化失败，请刷新页面重试', 'error');
+      refreshCaptcha();
+      return;
+    }
+    setSubmitting(true);
+    postJSON('api/login', { encrypted_data: encrypted }).then(function (data) {
+      if (data.code === 0) {
+        lockForm();
+        setMessage('认证完成，请返回对话继续操作', 'success');
+        return;
+      }
+      setMessage(data.msg || '登录失败', 'error');
+      setSubmitting(false);
+      usernameInput.value = username;
+      return refreshCaptcha();
+    }).catch(function () {
+      setMessage('登录请求失败，请稍后重试', 'error');
+      setSubmitting(false);
+      return refreshCaptcha();
+    });
+  });
+
+  captchaImage.addEventListener('click', function () {
+    if (!state.submitting) {
+      refreshCaptcha();
+    }
+  });
+
+  if (!eid) {
+    setMessage('授权链接无效或已过期，请在对话中重新发起认证', 'error');
+    submitButton.disabled = true;
+  } else {
+    refreshCaptcha();
+  }
+})();
+</script>
+</body>
+</html>

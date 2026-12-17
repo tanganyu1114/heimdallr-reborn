@@ -2,10 +2,14 @@
 // the service.
 //
 // The MCP process owns no credential of its own: it reads the token of the
-// caller once per request, keeps it in the request context and hands it to the
-// outbound SDK call. The token is never written into a tool schema, a log line
-// or the readable part of a cache key: only a short digest of it may appear in
-// a key.
+// caller once per request, or receives the session credential the elicitation
+// sign-in bound to the MCP session in memory, keeps it in the request context
+// and hands it to the outbound SDK call. The token is never written into a
+// tool schema, a log line, disk or the readable part of a cache key: only a
+// short digest of it may appear in a key. When the elicitation sign-in is
+// enabled, the only credential state the process keeps is the in-memory
+// association between an MCP session and the token obtained through the
+// authorization page; account passwords never reach the process.
 package token
 
 import (

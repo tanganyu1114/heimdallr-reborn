@@ -50,6 +50,10 @@ type bizHooks struct {
 	// requireConfirm gates the write methods behind their confirmation flag.
 	requireConfirm bool
 
+	// auth owns the process memory state of the elicitation sign-in and the
+	// login proxy client. It is nil when the feature is disabled.
+	auth *sessionAuth
+
 	// closeOnce guards the release of the shared HTTP client because the
 	// framework may reach the shutdown from more than one cleanup path.
 	closeOnce sync.Once
@@ -65,12 +69,14 @@ func newBizHooks(
 	newClient clientFactory,
 	answers *localstorev1.ConnectivityAnswers,
 	requireConfirm bool,
+	auth *sessionAuth,
 ) *bizHooks {
 	return &bizHooks{
 		baseURL:        baseURL,
 		newClient:      newClient,
 		answers:        answers,
 		requireConfirm: requireConfirm,
+		auth:           auth,
 	}
 }
 
@@ -126,12 +132,15 @@ func (h *bizHooks) Startup() error {
 // The connectivity cache needs no flush, it only holds probe answers that can
 // be produced again. The shared HTTP client belongs to the hooks, so this is
 // where its idle connections are released: the store never closes a client it
-// only borrows.
+// only borrows. The session authentication, when enabled, drops its in-memory
+// authorizations and credentials and releases the login proxy client here as
+// well.
 func (h *bizHooks) Shutdown() error {
 	h.closeOnce.Do(func() {
 		if h.apiClient != nil {
 			h.apiClient.CloseIdleConnections()
 		}
+		h.auth.close()
 	})
 	return nil
 }

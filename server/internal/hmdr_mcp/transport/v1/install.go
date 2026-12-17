@@ -1,6 +1,7 @@
 package v1
 
 import (
+	"github.com/tanganyu1114/heimdallr-reborn/server/internal/hmdr_mcp/authsession"
 	epv1 "github.com/tanganyu1114/heimdallr-reborn/server/internal/hmdr_mcp/endpoint/v1"
 	svcv1 "github.com/tanganyu1114/heimdallr-reborn/server/internal/hmdr_mcp/service/v1"
 	storev1 "github.com/tanganyu1114/heimdallr-reborn/server/internal/hmdr_mcp/store/v1"
@@ -33,4 +34,22 @@ func Install(
 		NewResultMetaEnhancer(serverName),
 	}
 	c.ReceiveMiddlewares = []mcp.Middleware{NewTokenGuard()}
+}
+
+// InstallSessionAuth prepends the session authentication middleware so it runs
+// before the token guard and before the framework control-flow middleware.
+//
+// A session credential is injected into the request context with
+// token.WithContext, so every layer below keeps reading the same carrier as an
+// explicit caller token. The installation must run after Install and before
+// the configuration is completed, which copies the middleware slice once.
+func InstallSessionAuth(
+	c *genericserver.MCPServerConfig[Factory, epv1.EndpointsFactory, svcv1.Factory, storev1.Factory],
+	manager *authsession.Manager,
+	cfg SessionAuthConfig,
+) {
+	if c == nil || manager == nil {
+		return
+	}
+	c.ReceiveMiddlewares = append([]mcp.Middleware{NewSessionAuthMiddleware(manager, cfg)}, c.ReceiveMiddlewares...)
 }

@@ -41,6 +41,7 @@ var table = []tableEntry{
 	{"ErrAuthTokenInvalid", ErrAuthTokenInvalid, mcpServiceID, 1, http.StatusUnauthorized, "Obtain a new Heimdallr token", false},
 	{"ErrAuthTokenExpired", ErrAuthTokenExpired, mcpServiceID, 1, http.StatusUnauthorized, "Refresh the Heimdallr token", false},
 	{"ErrPermissionDenied", ErrPermissionDenied, mcpServiceID, 1, http.StatusForbidden, "Ask the Heimdallr administrator to grant the Casbin policy", false},
+	{"ErrAuthRequired", ErrAuthRequired, mcpServiceID, 1, http.StatusUnauthorized, "Complete the Heimdallr sign-in", false},
 	{"ErrInvalidArgument", ErrInvalidArgument, mcpServiceID, 2, http.StatusBadRequest, "Check the tool arguments", false},
 	{"ErrConfirmRequired", ErrConfirmRequired, mcpServiceID, 2, http.StatusBadRequest, "Repeat the call with the confirm argument", false},
 	{"ErrProbeThrottled", ErrProbeThrottled, mcpServiceID, 3, http.StatusTooManyRequests, "Retry the connectivity check", true},

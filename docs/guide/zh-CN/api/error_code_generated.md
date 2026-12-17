@@ -20,6 +20,7 @@ Heimdallr 系统支持的错误码列表如下：
 | ErrAuthTokenInvalid | 140102 | 401 | Obtain a new Heimdallr token for that caller and repeat the request |  |
 | ErrAuthTokenExpired | 140103 | 401 | Refresh the Heimdallr token of the caller and repeat the request |  |
 | ErrPermissionDenied | 140104 | 403 | Ask the Heimdallr administrator to grant the Casbin policy of that operation to the caller |  |
+| ErrAuthRequired | 140105 | 401 | Complete the Heimdallr sign-in through the elicitation URL and repeat the tool call, or send the caller token in the configured token header |  |
 | ErrInvalidArgument | 140201 | 400 | Check the tool arguments against the input schema of the tool and repeat the call |  |
 | ErrConfirmRequired | 140202 | 400 | Repeat the call with the confirm argument set to true to accept the state change |  |
 | ErrProbeThrottled | 140301 | 429 | Retry the connectivity check at or after the retry-after instant of the answer |  |

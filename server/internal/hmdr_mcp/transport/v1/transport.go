@@ -13,7 +13,10 @@
 //
 // A credential is never a field of a wire type. It would enter the schema the
 // model reads and the arguments the model writes; it travels in the request
-// headers instead (see token.go).
+// headers instead, or is injected into the request context from the session
+// credential the elicitation sign-in bound to the MCP session (see auth.go and
+// token.go). The session credential lives only in process memory, associated
+// with the MCP session that signed in.
 package v1
 
 import (

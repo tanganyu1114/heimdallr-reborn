@@ -38,6 +38,9 @@ const (
 
 	// ErrPermissionDenied - 403: Ask the Heimdallr administrator to grant the Casbin policy of that operation to the caller.
 	ErrPermissionDenied
+
+	// ErrAuthRequired - 401: Complete the Heimdallr sign-in through the elicitation URL and repeat the tool call, or send the caller token in the configured token header.
+	ErrAuthRequired
 )
 
 // The tool pipeline: argument validation and the confirmation gate.
