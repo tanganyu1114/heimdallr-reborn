@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "skills": [
+    {
+      "name": "heimdallr-mcp-ops",
+      "version": "0.1.0",
+      "description": "面向通过 MCP 客户端连接 Heimdallr（海姆达尔）hmdr_mcp 服务的外部 agent，指导其编排工具完成 nginx 配置查看与编辑、proxy_pass 反向代理服务统计与连通性检查、配置重载及日志查看降级。",
+      "entry": "heimdallr-mcp-ops/SKILL.md",
+      "references": [
+        "heimdallr-mcp-ops/references/conf-view.md",
+        "heimdallr-mcp-ops/references/conf-struct.md",
+        "heimdallr-mcp-ops/references/statistics.md",
+        "heimdallr-mcp-ops/references/log.md"
+      ],
+      "target": {
+        "mcp_server_name": "heimdallr-mcp",
+        "transport": "streamable-http",
+        "mcp_path": "/mcp",
+        "default_bind_port": 8890,
+        "auth_schemes": [
+          "X-Token",
+          "Authorization: Bearer",
+          "_meta.heimdallr/token"
+        ]
+      }
+    }
+  ]
+}
