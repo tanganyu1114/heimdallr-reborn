@@ -11,6 +11,7 @@ import (
 	"github.com/tanganyu1114/heimdallr-reborn/server/pkg/code"
 
 	mcpcontrolv1 "github.com/ClessLi/component-base/pkg/generic_server/framework/mcp/control/v1"
+	logV1 "github.com/ClessLi/component-base/pkg/log/v1"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -93,11 +94,13 @@ func NewSessionAuthMiddleware(manager *authsession.Manager, cfg SessionAuthConfi
 // middleware wraps the next handler with the session authentication flow.
 func (m *sessionAuthMiddleware) middleware(next mcp.MethodHandler) mcp.MethodHandler {
 	if m.manager == nil {
+		logV1.Debug("session auth: disabled; no auth session manager configured")
 		return next
 	}
 	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 		// An explicit token always wins over the session credential.
 		if _, found := explicitTokenOf(req); found {
+			logV1.Debugf("session auth: %q carries an explicit caller token; bypassing session authentication", method)
 			return next(ctx, method, req)
 		}
 
@@ -107,11 +110,14 @@ func (m *sessionAuthMiddleware) middleware(next mcp.MethodHandler) mcp.MethodHan
 			if method != toolsCallMethod {
 				return next(ctx, method, req)
 			}
+			logV1.Info("session auth: tools/call rejected: the request has no MCP session to bind the sign-in to")
 			return m.authRequired(ctx, callReq, fmt.Errorf(
 				"the request has no MCP session to bind the sign-in to; retry the tool call over an initialized MCP session")), nil
 		}
 
 		if credential, bound := m.manager.Credential(sessionID); bound {
+			logV1.Debugf("session auth: using the credential bound to session fingerprint %s for %q",
+				fingerprintSession(sessionID), method)
 			result, err := next(token.WithContext(ctx, credential.Token), method, req)
 			m.observeResult(sessionID, result, err)
 			return result, err
@@ -120,9 +126,11 @@ func (m *sessionAuthMiddleware) middleware(next mcp.MethodHandler) mcp.MethodHan
 		// Only tools/call triggers the sign-in; every other method (including
 		// resources/read) passes through to the token guard.
 		if method != toolsCallMethod {
+			logV1.Debugf("session auth: session fingerprint %s has no bound credential; %q passed through", fingerprintSession(sessionID), method)
 			return next(ctx, method, req)
 		}
 		if !isToolCall || callReq == nil {
+			logV1.Warn("session auth: tools/call has an unexpected request shape; passing through without session authentication")
 			return next(ctx, method, req)
 		}
 		return m.handleToolCall(ctx, req, callReq, sessionID)
@@ -144,9 +152,11 @@ func (m *sessionAuthMiddleware) handleToolCall(
 	if callReq.Params != nil {
 		toolName = callReq.Params.Name
 	}
+	sessionFp := fingerprintSession(sessionID)
 
-	pending, _ := m.manager.BeginAuthorization(sessionID, toolName)
+	pending, created := m.manager.BeginAuthorization(sessionID, toolName)
 	if pending.EID == "" {
+		logV1.Warnf("session auth: failed to start the sign-in transaction for session fingerprint %s (tool %q)", sessionFp, toolName)
 		return m.authRequired(ctx, callReq, fmt.Errorf(
 			"the sign-in transaction could not be started; retry the tool call")), nil
 	}
@@ -157,12 +167,14 @@ func (m *sessionAuthMiddleware) handleToolCall(
 	}
 	if strings.TrimSpace(authorizeURL) == "" {
 		m.manager.CancelAuthorization(pending.EID)
+		logV1.Warnf("session auth: authorization page URL is not configured; cannot start the sign-in for session fingerprint %s (tool %q)", sessionFp, toolName)
 		return m.authRequired(ctx, callReq, fmt.Errorf(
 			"the Heimdallr authorization page is not configured; ask the Heimdallr MCP administrator to enable it")), nil
 	}
 
 	serverSession, _ := req.GetSession().(*mcp.ServerSession)
 	if supportsURLElicitationRequiredError(serverSession) {
+		logSignInRequired(created, sessionFp, toolName, "URLElicitationRequiredError")
 		// The pending authorization stays valid until its TTL so the sign-in
 		// completed in the browser binds to this session and a retry of the
 		// same tool call succeeds. The error must stay unwrapped so the
@@ -178,9 +190,22 @@ func (m *sessionAuthMiddleware) handleToolCall(
 	// Sessions that did not negotiate MCP 2025-11-25 with the URL elicitation
 	// capability keep the 140105 tool error frame carrying the one-time link.
 	// The pending authorization stays valid until its TTL as well.
+	logSignInRequired(created, sessionFp, toolName, "the ErrAuthRequired tool error frame")
 	return m.authRequired(ctx, callReq, fmt.Errorf(
 		"the client did not negotiate MCP 2025-11-25 URL elicitation; open %s in a browser to sign in with an account or a personal API key and retry the tool call",
 		authorizeURL)), nil
+}
+
+// logSignInRequired records the delivery of a sign-in link. Only the session
+// that creates the pending authorization logs at info level; a retry that
+// reuses the pending transaction stays at debug so a client retry loop cannot
+// flood the log.
+func logSignInRequired(created bool, sessionFp, toolName, response string) {
+	if created {
+		logV1.Infof("session auth: sign-in required for session fingerprint %s (tool %q); responding with %s", sessionFp, toolName, response)
+		return
+	}
+	logV1.Debugf("session auth: reusing the pending sign-in for session fingerprint %s (tool %q); responding with %s", sessionFp, toolName, response)
 }
 
 // effectiveProtocolVersion normalizes the protocol version requested in the
@@ -240,9 +265,21 @@ func (m *sessionAuthMiddleware) authRequired(
 // it, so the next call asks the user to sign in again. The result handed back
 // to the client is never changed here.
 func (m *sessionAuthMiddleware) observeResult(sessionID string, result mcp.Result, err error) {
-	if err != nil && (code.IsCode(err, code.ErrAuthTokenInvalid) || code.IsCode(err, code.ErrAuthTokenExpired)) {
-		m.manager.Clear(sessionID)
-		return
+	sessionFp := fingerprintSession(sessionID)
+	if err != nil {
+		reason := ""
+		switch {
+		case code.IsCode(err, code.ErrAuthTokenInvalid):
+			reason = "invalid"
+		case code.IsCode(err, code.ErrAuthTokenExpired):
+			reason = "expired"
+		}
+		if reason != "" {
+			logV1.Warnf("session auth: downstream rejected the credential of session fingerprint %s (reason: %s): %v; clearing the session credential",
+				sessionFp, reason, err)
+			m.manager.Clear(sessionID)
+			return
+		}
 	}
 	callResult, ok := result.(*mcp.CallToolResult)
 	if !ok || callResult == nil || !callResult.IsError {
@@ -252,7 +289,16 @@ func (m *sessionAuthMiddleware) observeResult(sessionID string, result mcp.Resul
 	if !ok {
 		return
 	}
-	if errorCode == code.ErrAuthTokenInvalid || errorCode == code.ErrAuthTokenExpired {
+	reason := ""
+	switch errorCode {
+	case code.ErrAuthTokenInvalid:
+		reason = "invalid"
+	case code.ErrAuthTokenExpired:
+		reason = "expired"
+	}
+	if reason != "" {
+		logV1.Warnf("session auth: downstream tool result reported an %s credential (code %d) for session fingerprint %s; clearing the session credential",
+			reason, errorCode, sessionFp)
 		m.manager.Clear(sessionID)
 	}
 }
@@ -274,6 +320,13 @@ func explicitTokenOf(req mcp.Request) (string, bool) {
 	default:
 		return "", false
 	}
+}
+
+// fingerprintSession returns the short non-reversible pseudonym of an MCP
+// session for log lines. The full session identifier acts as the bearer
+// handle of a bound credential, so it never appears in a log.
+func fingerprintSession(sessionID string) string {
+	return token.Fingerprint(sessionID)
 }
 
 // requestSessionID returns the MCP session identifier of a request, or the

@@ -58,6 +58,8 @@ func createHeimdallrMCPServer(cfg *config.Config) (*genericserver.GenericMCPServ
 			return nil, err
 		}
 		authState = installed
+	} else {
+		logV1.Info("the elicitation session authentication is disabled; callers must present an explicit Heimdallr token")
 	}
 
 	logV1.Debug("creating the connectivity cache...")

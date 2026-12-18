@@ -8,6 +8,7 @@ import (
 	"github.com/tanganyu1114/heimdallr-reborn/server/pkg/code"
 
 	mcpcontrolv1 "github.com/ClessLi/component-base/pkg/generic_server/framework/mcp/control/v1"
+	logV1 "github.com/ClessLi/component-base/pkg/log/v1"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -35,10 +36,20 @@ func NewTokenEnricher() mcpcontrolv1.RequestCtxEnricher {
 		if mcpapiv1.MetaHolderFromContext(ctx) == nil {
 			ctx = mcpapiv1.WithMetaHolder(ctx, mcpapiv1.NewMetaHolder())
 		}
+		toolName := ""
+		if req != nil && req.Params != nil {
+			toolName = req.Params.Name
+		}
 		callerToken, ok := token.FromServerRequest(req)
 		if !ok {
+			if _, found := token.FromContext(ctx); found {
+				logV1.Debugf("token enricher: tools/call %q has no explicit caller token; keeping the existing context credential", toolName)
+			} else {
+				logV1.Debugf("token enricher: tools/call %q has no caller token in the request or the context", toolName)
+			}
 			return ctx, nil
 		}
+		logV1.Debugf("token enricher: tools/call %q carries an explicit caller token; attaching it to the request context", toolName)
 		return token.WithContext(ctx, callerToken), nil
 	}
 }
@@ -60,14 +71,22 @@ func NewTokenGuard() mcp.Middleware {
 			}
 			readRequest, ok := req.(*mcp.ReadResourceRequest)
 			if !ok {
+				logV1.Warnf("token guard: resources/read reached the guard with an unexpected request type %T; passing through", req)
 				return next(ctx, method, req)
 			}
+			uri := ""
+			if readRequest != nil && readRequest.Params != nil {
+				uri = readRequest.Params.URI
+			}
 			if callerToken, found := token.FromServerRequest(readRequest); found {
+				logV1.Debugf("token guard: resources/read %q accepted with the explicit caller token", uri)
 				return next(token.WithContext(ctx, callerToken), method, req)
 			}
 			if _, found := token.FromContext(ctx); found {
+				logV1.Debugf("token guard: resources/read %q accepted with the session credential", uri)
 				return next(ctx, method, req)
 			}
+			logV1.Infof("token guard: resources/read %q rejected: no Heimdallr sign-in credential", uri)
 			return nil, code.WithCode(code.ErrAuthTokenMissing,
 				"the resource read requires a Heimdallr sign-in; sign in through the authorization page with an account or a personal API key and retry")
 		}
