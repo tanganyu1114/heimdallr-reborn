@@ -27,7 +27,7 @@ func mapSDKError(err error) error {
 	}
 
 	if errors.Is(err, mwauthv1.ErrCallerTokenMissing) {
-		return code.WrapC(err, code.ErrAuthTokenMissing, "the request carries no Heimdallr token")
+		return code.WrapC(err, code.ErrAuthTokenMissing, "the request carries no Heimdallr sign-in")
 	}
 	if errors.Is(err, mwauthv1.ErrCallerTokenRejected) {
 		return code.WrapC(err, code.ErrAuthTokenInvalid, tokenRejectedReason)
@@ -55,8 +55,8 @@ func mapSDKError(err error) error {
 		"the Heimdallr backend failed to answer the request, contact the administrator with the error details")
 }
 
-// tokenRejectedReason is the cause of a credential the backend refused.
-const tokenRejectedReason = "the Heimdallr server rejected the caller token, obtain a new one and repeat the call"
+// tokenRejectedReason is the cause of a sign-in the backend refused.
+const tokenRejectedReason = "the Heimdallr server rejected the signed-in credential; sign in again through the authorization page with an account or a personal API key and repeat the call"
 
 // backendUnreachableReason is the cause of a backend that did not answer.
 const backendUnreachableReason = "the Heimdallr backend could not be reached"

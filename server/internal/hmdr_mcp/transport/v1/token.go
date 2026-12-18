@@ -69,8 +69,7 @@ func NewTokenGuard() mcp.Middleware {
 				return next(ctx, method, req)
 			}
 			return nil, code.WithCode(code.ErrAuthTokenMissing,
-				"the resource read carries no Heimdallr token; send it in the %s header or as a bearer token",
-				token.HeaderName)
+				"the resource read requires a Heimdallr sign-in; sign in through the authorization page with an account or a personal API key and retry")
 		}
 	}
 }

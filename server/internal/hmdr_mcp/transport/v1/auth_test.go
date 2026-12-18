@@ -1,8 +1,10 @@
 package v1
 
 import (
+	"bufio"
 	"context"
-	"errors"
+	"encoding/json"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -18,6 +20,7 @@ import (
 	"github.com/tanganyu1114/heimdallr-reborn/server/pkg/code"
 
 	genericserver "github.com/ClessLi/component-base/pkg/generic_server/server"
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -27,8 +30,8 @@ func testAuthorizeURL(eid string) string {
 }
 
 // testAuthConfig builds the middleware configuration of the tests.
-func testAuthConfig(wait time.Duration) SessionAuthConfig {
-	return SessionAuthConfig{ElicitWait: wait, AuthorizeURL: testAuthorizeURL}
+func testAuthConfig() SessionAuthConfig {
+	return SessionAuthConfig{AuthorizeURL: testAuthorizeURL}
 }
 
 // fixedSessionTransport wraps a transport so its connections report a fixed
@@ -58,24 +61,117 @@ type fixedSessionConnection struct {
 // SessionID returns the fixed identifier of the connection.
 func (c fixedSessionConnection) SessionID() string { return c.id }
 
-// newTestServerSession connects a real server session on an in-memory
-// transport reporting the given identifier, so the middleware sees a genuine
-// *mcp.ServerSession carrying the identifier.
+// newTestServerSession connects a real server session over an in-memory pipe,
+// completes the initialize handshake with the default client protocol version
+// and reports the given session identifier.
 func newTestServerSession(t *testing.T, id string) *mcp.ServerSession {
 	t.Helper()
+
+	return newInitializedServerSession(t, id, latestProtocolVersion, nil)
+}
+
+// newURLElicitationTestSession connects a real server session that negotiated
+// MCP 2025-11-25 and declared the URL elicitation capability, the sessions that
+// receive the official -32042 error.
+func newURLElicitationTestSession(t *testing.T, id string) *mcp.ServerSession {
+	t.Helper()
+
+	return newInitializedServerSession(t, id, protocolVersion20251125, &mcp.ClientCapabilities{
+		Elicitation: &mcp.ElicitationCapabilities{
+			Form: &mcp.FormElicitationCapabilities{},
+			URL:  &mcp.URLElicitationCapabilities{},
+		},
+	})
+}
+
+// newInitializedServerSession connects a real server session over a net.Pipe
+// and performs the initialize handshake with the given client protocol version
+// and capabilities, so InitializeParams() reflects a real negotiation.
+func newInitializedServerSession(
+	t *testing.T,
+	id string,
+	protocolVersion string,
+	capabilities *mcp.ClientCapabilities,
+) *mcp.ServerSession {
+	t.Helper()
+
 	server := mcp.NewServer(&mcp.Implementation{Name: "session-auth-test", Version: "test"}, nil)
-	_, serverTransport := mcp.NewInMemoryTransports()
-	session, err := server.Connect(context.Background(), fixedSessionTransport{inner: serverTransport, id: id}, nil)
+	clientConn, serverConn := net.Pipe()
+	transport := fixedSessionTransport{
+		inner: &mcp.IOTransport{Reader: serverConn, Writer: serverConn},
+		id:    id,
+	}
+	session, err := server.Connect(context.Background(), transport, nil)
 	if err != nil {
+		_ = clientConn.Close()
+		_ = serverConn.Close()
 		t.Fatalf("Connect() error = %v", err)
 	}
 	t.Cleanup(func() {
 		if err := session.Close(); err != nil {
 			t.Logf("session.Close() error = %v", err)
 		}
+		_ = clientConn.Close()
+		_ = serverConn.Close()
 	})
 	if got := session.ID(); got != id {
 		t.Fatalf("session.ID() = %q, want %q", got, id)
+	}
+
+	initialize := map[string]any{
+		"jsonrpc": "2.0",
+		"id":      1,
+		"method":  "initialize",
+		"params": map[string]any{
+			"protocolVersion": protocolVersion,
+			"capabilities":    capabilities,
+			"clientInfo":      map[string]any{"name": "session-auth-test-client", "version": "test"},
+		},
+	}
+	request, err := json.Marshal(initialize)
+	if err != nil {
+		t.Fatalf("json.Marshal(initialize) error = %v", err)
+	}
+	request = append(request, '\n')
+
+	if err := clientConn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatalf("SetDeadline() error = %v", err)
+	}
+	if _, err := clientConn.Write(request); err != nil {
+		t.Fatalf("write initialize request error = %v", err)
+	}
+	reader := bufio.NewReader(clientConn)
+	for {
+		line, err := reader.ReadBytes('\n')
+		if err != nil {
+			t.Fatalf("read initialize response error = %v (partial %q)", err, line)
+		}
+		var message struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+			Error  *struct {
+				Code    int64  `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(line, &message); err != nil {
+			t.Fatalf("unmarshal initialize response %q error = %v", line, err)
+		}
+		if message.Method != "" || string(message.ID) != "1" {
+			continue
+		}
+		if message.Error != nil {
+			t.Fatalf("initialize failed: code=%d message=%q", message.Error.Code, message.Error.Message)
+		}
+		break
+	}
+
+	params := session.InitializeParams()
+	if params == nil {
+		t.Fatal("InitializeParams() = nil after the initialize handshake")
+	}
+	if params.ProtocolVersion != protocolVersion {
+		t.Fatalf("InitializeParams().ProtocolVersion = %q, want %q", params.ProtocolVersion, protocolVersion)
 	}
 	return session
 }
@@ -184,9 +280,71 @@ func requireAuthRequiredFrame(t *testing.T, result mcp.Result) (*mcp.CallToolRes
 	return frame, text
 }
 
+// requireURLElicitationRequiredError asserts the call failed with the official,
+// unwrapped URLElicitationRequiredError (-32042) carrying exactly one URL-mode
+// elicitation and returns its identifier and URL.
+func requireURLElicitationRequiredError(t *testing.T, result mcp.Result, err error) (string, string) {
+	t.Helper()
+	if result != nil {
+		t.Fatalf("result = %#v, want nil alongside the JSON-RPC error", result)
+	}
+	rpcErr, ok := err.(*jsonrpc.Error)
+	if !ok {
+		t.Fatalf("error = %T (%v), want an unwrapped *jsonrpc.Error", err, err)
+	}
+	if rpcErr.Code != mcp.CodeURLElicitationRequired {
+		t.Fatalf("error code = %d, want %d", rpcErr.Code, mcp.CodeURLElicitationRequired)
+	}
+	if rpcErr.Message != "URL elicitation required" {
+		t.Fatalf("error message = %q, want %q", rpcErr.Message, "URL elicitation required")
+	}
+
+	var payload struct {
+		Elicitations []json.RawMessage `json:"elicitations"`
+	}
+	if err := json.Unmarshal(rpcErr.Data, &payload); err != nil {
+		t.Fatalf("unmarshal error data %q error = %v", rpcErr.Data, err)
+	}
+	if len(payload.Elicitations) != 1 {
+		t.Fatalf("elicitations count = %d, want 1", len(payload.Elicitations))
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(payload.Elicitations[0], &fields); err != nil {
+		t.Fatalf("unmarshal elicitation %q error = %v", payload.Elicitations[0], err)
+	}
+	if len(fields) != 4 {
+		t.Fatalf("elicitation fields = %v, want only mode, message, url and elicitationId", fields)
+	}
+	if _, ok := fields["requestedSchema"]; ok {
+		t.Fatalf("elicitation = %s, want no requestedSchema", payload.Elicitations[0])
+	}
+	var elicit struct {
+		Mode          string `json:"mode"`
+		Message       string `json:"message"`
+		URL           string `json:"url"`
+		ElicitationID string `json:"elicitationId"`
+	}
+	if err := json.Unmarshal(payload.Elicitations[0], &elicit); err != nil {
+		t.Fatalf("unmarshal elicitation fields %q error = %v", payload.Elicitations[0], err)
+	}
+	if elicit.Mode != elicitModeURL {
+		t.Fatalf("elicitation mode = %q, want %q", elicit.Mode, elicitModeURL)
+	}
+	if elicit.Message != elicitMessage {
+		t.Fatalf("elicitation message = %q, want %q", elicit.Message, elicitMessage)
+	}
+	if elicit.ElicitationID == "" {
+		t.Fatal("the elicitation carries no identifier")
+	}
+	if want := testAuthorizeURL(elicit.ElicitationID); elicit.URL != want {
+		t.Fatalf("elicitation url = %q, want %q", elicit.URL, want)
+	}
+	return elicit.ElicitationID, elicit.URL
+}
+
 // TestSessionAuthMiddlewareExplicitTokenWins checks an explicit caller token
-// reaches the downstream layers untouched and never triggers an elicitation,
-// even when the session already carries a bound credential.
+// reaches the downstream layers untouched and never starts a sign-in, even
+// when the session already carries a bound credential.
 func TestSessionAuthMiddlewareExplicitTokenWins(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -232,12 +390,7 @@ func TestSessionAuthMiddlewareExplicitTokenWins(t *testing.T) {
 				req = newAuthToolCall(session, mcpapiv1.ToolGroupGet, tc.header, tc.meta)
 			}
 
-			elicitCalls := 0
-			middleware := newSessionAuthMiddleware(manager, testAuthConfig(time.Second),
-				func(context.Context, *mcp.ServerSession, *mcp.ElicitParams) (*mcp.ElicitResult, error) {
-					elicitCalls++
-					return &mcp.ElicitResult{Action: elicitActionAccept}, nil
-				})
+			middleware := NewSessionAuthMiddleware(manager, testAuthConfig())
 			downstream := &recordingNext{result: successToolResult()}
 
 			result, err := middleware(downstream.handle)(context.Background(), method, req)
@@ -246,9 +399,6 @@ func TestSessionAuthMiddlewareExplicitTokenWins(t *testing.T) {
 			}
 			if result != downstream.result {
 				t.Fatalf("middleware() result = %#v, want the downstream result", result)
-			}
-			if elicitCalls != 0 {
-				t.Fatalf("elicit calls = %d, want 0", elicitCalls)
 			}
 			if len(downstream.calls) != 1 {
 				t.Fatalf("downstream calls = %d, want 1", len(downstream.calls))
@@ -261,8 +411,7 @@ func TestSessionAuthMiddlewareExplicitTokenWins(t *testing.T) {
 }
 
 // TestSessionAuthMiddlewareInjectsBoundCredential checks a request without an
-// explicit token runs with the bound credential in its context and triggers no
-// elicitation.
+// explicit token runs with the bound credential in its context.
 func TestSessionAuthMiddlewareInjectsBoundCredential(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -287,12 +436,7 @@ func TestSessionAuthMiddlewareInjectsBoundCredential(t *testing.T) {
 				req = newAuthToolCall(session, mcpapiv1.ToolGroupGet, nil, nil)
 			}
 
-			elicitCalls := 0
-			middleware := newSessionAuthMiddleware(manager, testAuthConfig(time.Second),
-				func(context.Context, *mcp.ServerSession, *mcp.ElicitParams) (*mcp.ElicitResult, error) {
-					elicitCalls++
-					return &mcp.ElicitResult{Action: elicitActionAccept}, nil
-				})
+			middleware := NewSessionAuthMiddleware(manager, testAuthConfig())
 			downstream := &recordingNext{result: successToolResult()}
 
 			result, err := middleware(downstream.handle)(context.Background(), tc.method, req)
@@ -301,9 +445,6 @@ func TestSessionAuthMiddlewareInjectsBoundCredential(t *testing.T) {
 			}
 			if result != downstream.result {
 				t.Fatalf("middleware() result = %#v, want the downstream result", result)
-			}
-			if elicitCalls != 0 {
-				t.Fatalf("elicit calls = %d, want 0", elicitCalls)
 			}
 			if len(downstream.calls) != 1 {
 				t.Fatalf("downstream calls = %d, want 1", len(downstream.calls))
@@ -326,12 +467,7 @@ func TestSessionAuthMiddlewareResourceReadChain(t *testing.T) {
 		bindSessionCredential(t, manager, "session-read", "session-read-token")
 		session := newTestServerSession(t, "session-read")
 
-		elicitCalls := 0
-		auth := newSessionAuthMiddleware(manager, testAuthConfig(time.Second),
-			func(context.Context, *mcp.ServerSession, *mcp.ElicitParams) (*mcp.ElicitResult, error) {
-				elicitCalls++
-				return &mcp.ElicitResult{Action: elicitActionAccept}, nil
-			})
+		auth := NewSessionAuthMiddleware(manager, testAuthConfig())
 		downstream := &recordingNext{}
 		handler := auth(NewTokenGuard()(downstream.handle))
 
@@ -342,9 +478,6 @@ func TestSessionAuthMiddlewareResourceReadChain(t *testing.T) {
 		}
 		if result == nil {
 			t.Fatal("handler() returned no result")
-		}
-		if elicitCalls != 0 {
-			t.Fatalf("elicit calls = %d, want 0", elicitCalls)
 		}
 		if len(downstream.calls) != 1 {
 			t.Fatalf("downstream calls = %d, want 1", len(downstream.calls))
@@ -360,11 +493,7 @@ func TestSessionAuthMiddlewareResourceReadChain(t *testing.T) {
 		bindSessionCredential(t, manager, "session-read", "session-read-token")
 		session := newTestServerSession(t, "session-read")
 
-		auth := newSessionAuthMiddleware(manager, testAuthConfig(time.Second),
-			func(context.Context, *mcp.ServerSession, *mcp.ElicitParams) (*mcp.ElicitResult, error) {
-				t.Fatal("the explicit token must not trigger an elicitation")
-				return nil, nil
-			})
+		auth := NewSessionAuthMiddleware(manager, testAuthConfig())
 		downstream := &recordingNext{}
 		handler := auth(NewTokenGuard()(downstream.handle))
 
@@ -386,12 +515,7 @@ func TestSessionAuthMiddlewareResourceReadChain(t *testing.T) {
 		manager := authsession.NewManager(authsession.Settings{})
 		session := newTestServerSession(t, "session-read")
 
-		elicitCalls := 0
-		auth := newSessionAuthMiddleware(manager, testAuthConfig(time.Second),
-			func(context.Context, *mcp.ServerSession, *mcp.ElicitParams) (*mcp.ElicitResult, error) {
-				elicitCalls++
-				return &mcp.ElicitResult{Action: elicitActionAccept}, nil
-			})
+		auth := NewSessionAuthMiddleware(manager, testAuthConfig())
 		downstream := &recordingNext{}
 		handler := auth(NewTokenGuard()(downstream.handle))
 
@@ -402,9 +526,6 @@ func TestSessionAuthMiddlewareResourceReadChain(t *testing.T) {
 		}
 		if !code.IsCode(err, code.ErrAuthTokenMissing) {
 			t.Fatalf("handler() error = %v, want code %d", err, code.ErrAuthTokenMissing)
-		}
-		if elicitCalls != 0 {
-			t.Fatalf("elicit calls = %d, want 0", elicitCalls)
 		}
 		if len(downstream.calls) != 0 {
 			t.Fatalf("downstream calls = %d, want 0", len(downstream.calls))
@@ -419,12 +540,7 @@ func TestSessionAuthMiddlewareWithoutSession(t *testing.T) {
 	t.Run("tool call with an empty session id", func(t *testing.T) {
 		manager := authsession.NewManager(authsession.Settings{})
 		session := newTestServerSession(t, "")
-		elicitCalls := 0
-		middleware := newSessionAuthMiddleware(manager, testAuthConfig(time.Second),
-			func(context.Context, *mcp.ServerSession, *mcp.ElicitParams) (*mcp.ElicitResult, error) {
-				elicitCalls++
-				return &mcp.ElicitResult{Action: elicitActionAccept}, nil
-			})
+		middleware := NewSessionAuthMiddleware(manager, testAuthConfig())
 		downstream := &recordingNext{}
 
 		result, err := middleware(downstream.handle)(context.Background(), toolsCallMethod,
@@ -433,11 +549,8 @@ func TestSessionAuthMiddlewareWithoutSession(t *testing.T) {
 			t.Fatalf("middleware() error = %v, want nil", err)
 		}
 		_, text := requireAuthRequiredFrame(t, result)
-		if !strings.Contains(text, token.HeaderName) || !strings.Contains(text, "no MCP session") {
-			t.Fatalf("frame text = %q, want the session guidance and the %s header", text, token.HeaderName)
-		}
-		if elicitCalls != 0 {
-			t.Fatalf("elicit calls = %d, want 0", elicitCalls)
+		if !strings.Contains(text, "no MCP session") || !strings.Contains(text, "retry the tool call") {
+			t.Fatalf("frame text = %q, want the session guidance and the retry hint", text)
 		}
 		if len(downstream.calls) != 0 {
 			t.Fatalf("downstream calls = %d, want 0", len(downstream.calls))
@@ -446,11 +559,7 @@ func TestSessionAuthMiddlewareWithoutSession(t *testing.T) {
 
 	t.Run("tool call with a nil session", func(t *testing.T) {
 		manager := authsession.NewManager(authsession.Settings{})
-		middleware := newSessionAuthMiddleware(manager, testAuthConfig(time.Second),
-			func(context.Context, *mcp.ServerSession, *mcp.ElicitParams) (*mcp.ElicitResult, error) {
-				t.Fatal("a request without a session must not elicit")
-				return nil, nil
-			})
+		middleware := NewSessionAuthMiddleware(manager, testAuthConfig())
 		downstream := &recordingNext{}
 
 		result, err := middleware(downstream.handle)(context.Background(), toolsCallMethod,
@@ -459,8 +568,8 @@ func TestSessionAuthMiddlewareWithoutSession(t *testing.T) {
 			t.Fatalf("middleware() error = %v, want nil", err)
 		}
 		_, text := requireAuthRequiredFrame(t, result)
-		if !strings.Contains(text, token.HeaderName) {
-			t.Fatalf("frame text = %q, want the %s header guidance", text, token.HeaderName)
+		if !strings.Contains(text, "no MCP session") || !strings.Contains(text, "retry the tool call") {
+			t.Fatalf("frame text = %q, want the session guidance and the retry hint", text)
 		}
 		if len(downstream.calls) != 0 {
 			t.Fatalf("downstream calls = %d, want 0", len(downstream.calls))
@@ -469,11 +578,7 @@ func TestSessionAuthMiddlewareWithoutSession(t *testing.T) {
 
 	t.Run("nil request tool call", func(t *testing.T) {
 		manager := authsession.NewManager(authsession.Settings{})
-		middleware := newSessionAuthMiddleware(manager, testAuthConfig(time.Second),
-			func(context.Context, *mcp.ServerSession, *mcp.ElicitParams) (*mcp.ElicitResult, error) {
-				t.Fatal("a nil request must not elicit")
-				return nil, nil
-			})
+		middleware := NewSessionAuthMiddleware(manager, testAuthConfig())
 		downstream := &recordingNext{}
 
 		result, err := middleware(downstream.handle)(context.Background(), toolsCallMethod, nil)
@@ -481,8 +586,8 @@ func TestSessionAuthMiddlewareWithoutSession(t *testing.T) {
 			t.Fatalf("middleware() error = %v, want nil", err)
 		}
 		_, text := requireAuthRequiredFrame(t, result)
-		if !strings.Contains(text, token.HeaderName) {
-			t.Fatalf("frame text = %q, want the %s header guidance", text, token.HeaderName)
+		if !strings.Contains(text, "no MCP session") || !strings.Contains(text, "retry the tool call") {
+			t.Fatalf("frame text = %q, want the session guidance and the retry hint", text)
 		}
 		if len(downstream.calls) != 0 {
 			t.Fatalf("downstream calls = %d, want 0", len(downstream.calls))
@@ -492,12 +597,7 @@ func TestSessionAuthMiddlewareWithoutSession(t *testing.T) {
 	t.Run("other method without a session", func(t *testing.T) {
 		manager := authsession.NewManager(authsession.Settings{})
 		session := newTestServerSession(t, "")
-		elicitCalls := 0
-		middleware := newSessionAuthMiddleware(manager, testAuthConfig(time.Second),
-			func(context.Context, *mcp.ServerSession, *mcp.ElicitParams) (*mcp.ElicitResult, error) {
-				elicitCalls++
-				return &mcp.ElicitResult{Action: elicitActionAccept}, nil
-			})
+		middleware := NewSessionAuthMiddleware(manager, testAuthConfig())
 		downstream := &recordingNext{}
 
 		result, err := middleware(downstream.handle)(context.Background(), resourcesReadMethod,
@@ -508,9 +608,6 @@ func TestSessionAuthMiddlewareWithoutSession(t *testing.T) {
 		if result == nil || len(downstream.calls) != 1 {
 			t.Fatalf("middleware() result = %#v with %d downstream calls, want a pass through", result, len(downstream.calls))
 		}
-		if elicitCalls != 0 {
-			t.Fatalf("elicit calls = %d, want 0", elicitCalls)
-		}
 		if _, found := token.FromContext(downstream.calls[0].ctx); found {
 			t.Fatal("the middleware must not inject a token for a session without a credential")
 		}
@@ -518,11 +615,7 @@ func TestSessionAuthMiddlewareWithoutSession(t *testing.T) {
 
 	t.Run("nil request other method", func(t *testing.T) {
 		manager := authsession.NewManager(authsession.Settings{})
-		middleware := newSessionAuthMiddleware(manager, testAuthConfig(time.Second),
-			func(context.Context, *mcp.ServerSession, *mcp.ElicitParams) (*mcp.ElicitResult, error) {
-				t.Fatal("a nil request must not elicit")
-				return nil, nil
-			})
+		middleware := NewSessionAuthMiddleware(manager, testAuthConfig())
 		downstream := &recordingNext{}
 
 		if _, err := middleware(downstream.handle)(context.Background(), "initialize", nil); err != nil {
@@ -534,66 +627,83 @@ func TestSessionAuthMiddlewareWithoutSession(t *testing.T) {
 	})
 }
 
-// TestSessionAuthMiddlewareElicitsAndBindsCredential checks a tool call without
-// credential triggers the URL elicitation with the documented parameters and,
-// once the browser sign-in binds the credential, runs the call with the bound
-// token.
-func TestSessionAuthMiddlewareElicitsAndBindsCredential(t *testing.T) {
+// TestSessionAuthMiddlewareURLElicitationRequiredError checks a session that
+// negotiated MCP 2025-11-25 and declared the URL elicitation capability receives
+// the official URLElicitationRequiredError (-32042) carrying the one-time
+// authorization link, while the pending authorization stays valid for the
+// browser sign-in.
+func TestSessionAuthMiddlewareURLElicitationRequiredError(t *testing.T) {
 	manager := authsession.NewManager(authsession.Settings{})
-	session := newTestServerSession(t, "session-elicits")
-
-	var gotSession *mcp.ServerSession
-	var gotParams *mcp.ElicitParams
-	elicitCalls := 0
-	middleware := newSessionAuthMiddleware(manager, testAuthConfig(2*time.Second),
-		func(_ context.Context, s *mcp.ServerSession, p *mcp.ElicitParams) (*mcp.ElicitResult, error) {
-			elicitCalls++
-			gotSession = s
-			gotParams = p
-			if _, ok := manager.Pending(p.ElicitationID); !ok {
-				t.Fatal("the pending authorization must exist while the client elicits")
-			}
-			if _, err := manager.Bind(p.ElicitationID, authsession.Credential{
-				Token:    "bound-token",
-				UserName: "alice",
-			}); err != nil {
-				t.Fatalf("Bind() error = %v", err)
-			}
-			return &mcp.ElicitResult{Action: elicitActionAccept}, nil
-		})
+	session := newURLElicitationTestSession(t, "session-elicits")
+	middleware := NewSessionAuthMiddleware(manager, testAuthConfig())
 	downstream := &recordingNext{result: successToolResult()}
+
+	result, err := middleware(downstream.handle)(context.Background(), toolsCallMethod,
+		newAuthToolCall(session, mcpapiv1.ToolGroupGet, nil, nil))
+	eid, _ := requireURLElicitationRequiredError(t, result, err)
+
+	pending, ok := manager.Pending(eid)
+	if !ok {
+		t.Fatal("the pending authorization must stay valid while the browser sign-in completes")
+	}
+	if pending.SessionID != "session-elicits" {
+		t.Fatalf("pending.SessionID = %q, want %q", pending.SessionID, "session-elicits")
+	}
+	if pending.ToolName != mcpapiv1.ToolGroupGet {
+		t.Fatalf("pending.ToolName = %q, want %q", pending.ToolName, mcpapiv1.ToolGroupGet)
+	}
+	if _, bound := manager.Credential("session-elicits"); bound {
+		t.Fatal("no credential may be bound before the browser sign-in completes")
+	}
+	if len(downstream.calls) != 0 {
+		t.Fatalf("downstream calls = %d, want 0", len(downstream.calls))
+	}
+}
+
+// TestSessionAuthMiddlewareReusesPendingAndRunsAfterBind verifies a retry
+// before the browser sign-in reuses the pending transaction and its identifier
+// and URL, and once the sign-in binds the credential the same session retry
+// runs the tool with the bound token.
+func TestSessionAuthMiddlewareReusesPendingAndRunsAfterBind(t *testing.T) {
+	manager := authsession.NewManager(authsession.Settings{})
+	session := newURLElicitationTestSession(t, "session-reuse")
+	middleware := NewSessionAuthMiddleware(manager, testAuthConfig())
+	downstream := &recordingNext{result: successToolResult()}
+	handler := middleware(downstream.handle)
 	req := newAuthToolCall(session, mcpapiv1.ToolGroupGet, nil, nil)
 
-	result, err := middleware(downstream.handle)(context.Background(), toolsCallMethod, req)
+	firstResult, firstErr := handler(context.Background(), toolsCallMethod, req)
+	firstEID, firstURL := requireURLElicitationRequiredError(t, firstResult, firstErr)
+
+	secondResult, secondErr := handler(context.Background(), toolsCallMethod, req)
+	secondEID, secondURL := requireURLElicitationRequiredError(t, secondResult, secondErr)
+	if secondEID != firstEID || secondURL != firstURL {
+		t.Fatalf("retry elicitation = (%q, %q), want the reused (%q, %q)", secondEID, secondURL, firstEID, firstURL)
+	}
+	if _, ok := manager.Pending(firstEID); !ok {
+		t.Fatal("the pending authorization must stay valid until its TTL")
+	}
+	if len(downstream.calls) != 0 {
+		t.Fatalf("downstream calls = %d, want 0", len(downstream.calls))
+	}
+
+	boundSessionID, bindErr := manager.Bind(firstEID, authsession.Credential{Token: "bound-token", UserName: "alice"})
+	if bindErr != nil {
+		t.Fatalf("Bind() error = %v", bindErr)
+	}
+	if boundSessionID != "session-reuse" {
+		t.Fatalf("Bind() session = %q, want %q", boundSessionID, "session-reuse")
+	}
+	if _, ok := manager.Pending(firstEID); ok {
+		t.Fatal("the pending authorization must be consumed by the bind")
+	}
+
+	result, err := handler(context.Background(), toolsCallMethod, req)
 	if err != nil {
-		t.Fatalf("middleware() error = %v, want nil", err)
+		t.Fatalf("third middleware() error = %v, want nil", err)
 	}
 	if result != downstream.result {
-		t.Fatalf("middleware() result = %#v, want the downstream result", result)
-	}
-	if elicitCalls != 1 {
-		t.Fatalf("elicit calls = %d, want 1", elicitCalls)
-	}
-	if gotSession != session {
-		t.Fatal("the elicitation must target the session of the request")
-	}
-	if gotParams == nil {
-		t.Fatal("the elicitation carried no parameters")
-	}
-	if gotParams.Mode != elicitModeURL {
-		t.Fatalf("elicit mode = %q, want %q", gotParams.Mode, elicitModeURL)
-	}
-	if gotParams.ElicitationID == "" {
-		t.Fatal("the elicitation carries no identifier")
-	}
-	if gotParams.URL != testAuthorizeURL(gotParams.ElicitationID) {
-		t.Fatalf("elicit url = %q, want %q", gotParams.URL, testAuthorizeURL(gotParams.ElicitationID))
-	}
-	if gotParams.Message != elicitMessage {
-		t.Fatalf("elicit message = %q, want %q", gotParams.Message, elicitMessage)
-	}
-	if _, ok := manager.Pending(gotParams.ElicitationID); ok {
-		t.Fatal("the pending authorization must be consumed by the bind")
+		t.Fatalf("third middleware() result = %#v, want the downstream result", result)
 	}
 	if len(downstream.calls) != 1 {
 		t.Fatalf("downstream calls = %d, want 1", len(downstream.calls))
@@ -607,118 +717,119 @@ func TestSessionAuthMiddlewareElicitsAndBindsCredential(t *testing.T) {
 	}
 }
 
-// TestSessionAuthMiddlewareWaitsForBrowserSignIn checks an accepted elicitation
-// waits for a browser sign-in completed after the client accepted the request.
-func TestSessionAuthMiddlewareWaitsForBrowserSignIn(t *testing.T) {
-	manager := authsession.NewManager(authsession.Settings{})
-	session := newTestServerSession(t, "session-wait")
-	bound := make(chan error, 1)
+// TestSessionAuthMiddlewareFallbackToAuthRequiredFrame checks every session
+// that did not negotiate MCP 2025-11-25 with the URL elicitation capability
+// keeps the 140105 ErrAuthRequired tool error frame carrying the authorization
+// link and keeps its pending authorization valid for the sign-in retry.
+func TestSessionAuthMiddlewareFallbackToAuthRequiredFrame(t *testing.T) {
+	urlCapabilities := func(form bool) *mcp.ClientCapabilities {
+		caps := &mcp.ClientCapabilities{
+			Elicitation: &mcp.ElicitationCapabilities{
+				URL: &mcp.URLElicitationCapabilities{},
+			},
+		}
+		if form {
+			caps.Elicitation.Form = &mcp.FormElicitationCapabilities{}
+		}
+		return caps
+	}
 
-	middleware := newSessionAuthMiddleware(manager, testAuthConfig(2*time.Second),
-		func(_ context.Context, _ *mcp.ServerSession, p *mcp.ElicitParams) (*mcp.ElicitResult, error) {
-			eid := p.ElicitationID
-			go func() {
-				time.Sleep(20 * time.Millisecond)
-				_, err := manager.Bind(eid, authsession.Credential{Token: "woken-token", UserName: "alice"})
-				bound <- err
-			}()
-			return &mcp.ElicitResult{Action: elicitActionAccept}, nil
-		})
-	downstream := &recordingNext{result: successToolResult()}
-
-	result, err := middleware(downstream.handle)(context.Background(), toolsCallMethod,
-		newAuthToolCall(session, mcpapiv1.ToolGroupGet, nil, nil))
-	if err != nil {
-		t.Fatalf("middleware() error = %v, want nil", err)
-	}
-	if bindErr := <-bound; bindErr != nil {
-		t.Fatalf("Bind() error = %v", bindErr)
-	}
-	if result != downstream.result {
-		t.Fatalf("middleware() result = %#v, want the downstream result", result)
-	}
-	if len(downstream.calls) != 1 {
-		t.Fatalf("downstream calls = %d, want 1", len(downstream.calls))
-	}
-	got, ok := token.FromContext(downstream.calls[0].ctx)
-	if !ok || got != "woken-token" {
-		t.Fatalf("downstream token = (%q, %t), want (\"woken-token\", true)", got, ok)
-	}
-}
-
-// TestSessionAuthMiddlewareRefusesUnacceptedElicitation verifies every failed
-// or unaccepted elicitation cancels the pending authorization and answers with
-// the ErrAuthRequired frame that names the explicit token fallback.
-func TestSessionAuthMiddlewareRefusesUnacceptedElicitation(t *testing.T) {
 	cases := []struct {
-		name     string
-		result   *mcp.ElicitResult
-		err      error
-		wantText []string
+		name            string
+		protocolVersion string
+		capabilities    *mcp.ClientCapabilities
 	}{
 		{
-			name:     "the client cannot elicit",
-			err:      errors.New("client does not support url elicitation"),
-			wantText: []string{"client does not support url elicitation", token.HeaderName},
+			name:            "2025-06-18 with the url capability",
+			protocolVersion: "2025-06-18",
+			capabilities:    urlCapabilities(true),
 		},
 		{
-			name:     "the user declines",
-			result:   &mcp.ElicitResult{Action: "decline"},
-			wantText: []string{`"decline"`, token.HeaderName},
+			name:            "2025-03-26 with the url capability",
+			protocolVersion: "2025-03-26",
+			capabilities:    urlCapabilities(true),
 		},
 		{
-			name:     "the user cancels",
-			result:   &mcp.ElicitResult{Action: "cancel"},
-			wantText: []string{`"cancel"`, token.HeaderName},
+			name:            "2024-11-05 with the url capability",
+			protocolVersion: "2024-11-05",
+			capabilities:    urlCapabilities(true),
 		},
 		{
-			name:     "the client returns no result",
-			result:   nil,
-			wantText: []string{`""`, token.HeaderName},
+			name:            "an unknown newer version falls back to 2025-06-18",
+			protocolVersion: "2026-07-28",
+			capabilities:    urlCapabilities(true),
+		},
+		{
+			name:            "2025-11-25 without capabilities",
+			protocolVersion: protocolVersion20251125,
+			capabilities:    nil,
+		},
+		{
+			name:            "2025-11-25 with empty capabilities",
+			protocolVersion: protocolVersion20251125,
+			capabilities:    &mcp.ClientCapabilities{},
+		},
+		{
+			name:            "2025-11-25 with an empty elicitation object",
+			protocolVersion: protocolVersion20251125,
+			capabilities: &mcp.ClientCapabilities{
+				Elicitation: &mcp.ElicitationCapabilities{},
+			},
+		},
+		{
+			name:            "2025-11-25 with a form only elicitation capability",
+			protocolVersion: protocolVersion20251125,
+			capabilities: &mcp.ClientCapabilities{
+				Elicitation: &mcp.ElicitationCapabilities{
+					Form: &mcp.FormElicitationCapabilities{},
+				},
+			},
 		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			manager := authsession.NewManager(authsession.Settings{})
-			session := newTestServerSession(t, "session-refused")
-			eid := ""
-			middleware := newSessionAuthMiddleware(manager, testAuthConfig(time.Second),
-				func(_ context.Context, _ *mcp.ServerSession, p *mcp.ElicitParams) (*mcp.ElicitResult, error) {
-					eid = p.ElicitationID
-					return tc.result, tc.err
-				})
-			downstream := &recordingNext{}
+			const sessionID = "session-fallback"
+			session := newInitializedServerSession(t, sessionID, tc.protocolVersion, tc.capabilities)
+			middleware := NewSessionAuthMiddleware(manager, testAuthConfig())
+			downstream := &recordingNext{result: successToolResult()}
 
 			result, err := middleware(downstream.handle)(context.Background(), toolsCallMethod,
 				newAuthToolCall(session, mcpapiv1.ToolGroupGet, nil, nil))
 			if err != nil {
-				t.Fatalf("middleware() error = %v, want a tool error frame without a protocol error", err)
+				t.Fatalf("middleware() error = %v, want nil", err)
 			}
 			_, text := requireAuthRequiredFrame(t, result)
-			for _, want := range tc.wantText {
-				if !strings.Contains(text, want) {
-					t.Fatalf("frame text = %q, want it to contain %q", text, want)
-				}
+			existing, created := manager.BeginAuthorization(sessionID, mcpapiv1.ToolGroupGet)
+			if created {
+				t.Fatal("the fallback must keep the pending authorization of the tool call")
 			}
-			if eid == "" {
-				t.Fatal("the middleware elicited without an identifier")
+			if existing.EID == "" {
+				t.Fatal("the pending authorization carries no identifier")
 			}
-			if _, ok := manager.Pending(eid); ok {
-				t.Fatal("the pending authorization must be canceled")
+			if existing.SessionID != sessionID {
+				t.Fatalf("pending.SessionID = %q, want %q", existing.SessionID, sessionID)
 			}
-			if _, ok := manager.Credential("session-refused"); ok {
-				t.Fatal("no credential may be bound")
+			if !strings.Contains(text, testAuthorizeURL(existing.EID)) {
+				t.Fatalf("frame text = %q, want it to contain the authorization URL %q", text, testAuthorizeURL(existing.EID))
+			}
+			if !strings.Contains(text, "2025-11-25") || !strings.Contains(text, "personal API key") {
+				t.Fatalf("frame text = %q, want the protocol version and the personal API key guidance", text)
 			}
 			if len(downstream.calls) != 0 {
 				t.Fatalf("downstream calls = %d, want 0", len(downstream.calls))
+			}
+			if _, bound := manager.Credential(sessionID); bound {
+				t.Fatal("the fallback must not bind a credential")
 			}
 		})
 	}
 }
 
 // TestSessionAuthMiddlewareWithoutAuthorizeURL verifies a missing authorize URL
-// cancels the pending authorization before any elicitation is sent.
+// cancels the pending authorization and answers with the ErrAuthRequired frame
+// even for a session that would receive the URLElicitationRequiredError.
 func TestSessionAuthMiddlewareWithoutAuthorizeURL(t *testing.T) {
 	cases := []struct {
 		name         string
@@ -731,15 +842,8 @@ func TestSessionAuthMiddlewareWithoutAuthorizeURL(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			manager := authsession.NewManager(authsession.Settings{})
-			session := newTestServerSession(t, "session-unconfigured")
-			elicitCalls := 0
-			middleware := newSessionAuthMiddleware(manager, SessionAuthConfig{
-				ElicitWait:   time.Second,
-				AuthorizeURL: tc.authorizeURL,
-			}, func(context.Context, *mcp.ServerSession, *mcp.ElicitParams) (*mcp.ElicitResult, error) {
-				elicitCalls++
-				return &mcp.ElicitResult{Action: elicitActionAccept}, nil
-			})
+			session := newURLElicitationTestSession(t, "session-unconfigured")
+			middleware := NewSessionAuthMiddleware(manager, SessionAuthConfig{AuthorizeURL: tc.authorizeURL})
 			downstream := &recordingNext{}
 
 			result, err := middleware(downstream.handle)(context.Background(), toolsCallMethod,
@@ -748,11 +852,8 @@ func TestSessionAuthMiddlewareWithoutAuthorizeURL(t *testing.T) {
 				t.Fatalf("middleware() error = %v, want nil", err)
 			}
 			_, text := requireAuthRequiredFrame(t, result)
-			if !strings.Contains(text, "not configured") || !strings.Contains(text, token.HeaderName) {
-				t.Fatalf("frame text = %q, want the missing page guidance and the %s header", text, token.HeaderName)
-			}
-			if elicitCalls != 0 {
-				t.Fatalf("elicit calls = %d, want 0", elicitCalls)
+			if !strings.Contains(text, "not configured") || !strings.Contains(text, "administrator") {
+				t.Fatalf("frame text = %q, want the missing page guidance", text)
 			}
 			if len(downstream.calls) != 0 {
 				t.Fatalf("downstream calls = %d, want 0", len(downstream.calls))
@@ -765,102 +866,78 @@ func TestSessionAuthMiddlewareWithoutAuthorizeURL(t *testing.T) {
 }
 
 // TestSessionAuthMiddlewareHandlesToolCallWithoutParams verifies a defensive
-// tool call without parameters renders the error frame without panicking.
+// tool call without parameters renders the documented delivery without
+// panicking: the 140105 frame for the fallback sessions and the -32042 error
+// for the URL elicitation sessions.
 func TestSessionAuthMiddlewareHandlesToolCallWithoutParams(t *testing.T) {
-	manager := authsession.NewManager(authsession.Settings{})
-	session := newTestServerSession(t, "session-no-params")
-	eid := ""
-	middleware := newSessionAuthMiddleware(manager, testAuthConfig(time.Second),
-		func(_ context.Context, _ *mcp.ServerSession, p *mcp.ElicitParams) (*mcp.ElicitResult, error) {
-			eid = p.ElicitationID
-			return &mcp.ElicitResult{Action: "decline"}, nil
-		})
-	downstream := &recordingNext{}
+	t.Run("fallback session renders the error frame", func(t *testing.T) {
+		manager := authsession.NewManager(authsession.Settings{})
+		session := newTestServerSession(t, "session-no-params")
+		middleware := NewSessionAuthMiddleware(manager, testAuthConfig())
+		downstream := &recordingNext{}
 
-	req := &mcp.CallToolRequest{Session: session}
-	result, err := middleware(downstream.handle)(context.Background(), toolsCallMethod, req)
-	if err != nil {
-		t.Fatalf("middleware() error = %v, want nil", err)
-	}
-	_, text := requireAuthRequiredFrame(t, result)
-	if !strings.Contains(text, "the Heimdallr sign-in was not accepted") || !strings.Contains(text, token.HeaderName) {
-		t.Fatalf("frame text = %q, want the elicitation cause and the %s header", text, token.HeaderName)
-	}
-	if eid == "" {
-		t.Fatal("the middleware elicited without an identifier")
-	}
-	if len(downstream.calls) != 0 {
-		t.Fatalf("downstream calls = %d, want 0", len(downstream.calls))
-	}
+		req := &mcp.CallToolRequest{Session: session}
+		result, err := middleware(downstream.handle)(context.Background(), toolsCallMethod, req)
+		if err != nil {
+			t.Fatalf("middleware() error = %v, want nil", err)
+		}
+		_, text := requireAuthRequiredFrame(t, result)
+		existing, created := manager.BeginAuthorization("session-no-params", "")
+		if created {
+			t.Fatal("the fallback must keep the pending authorization of the tool call")
+		}
+		if !strings.Contains(text, testAuthorizeURL(existing.EID)) || !strings.Contains(text, "retry the tool call") {
+			t.Fatalf("frame text = %q, want the authorization link and the retry guidance", text)
+		}
+		if len(downstream.calls) != 0 {
+			t.Fatalf("downstream calls = %d, want 0", len(downstream.calls))
+		}
+	})
+
+	t.Run("URL elicitation session receives the error", func(t *testing.T) {
+		manager := authsession.NewManager(authsession.Settings{})
+		session := newURLElicitationTestSession(t, "session-no-params-url")
+		middleware := NewSessionAuthMiddleware(manager, testAuthConfig())
+		downstream := &recordingNext{}
+
+		req := &mcp.CallToolRequest{Session: session}
+		result, err := middleware(downstream.handle)(context.Background(), toolsCallMethod, req)
+		eid, _ := requireURLElicitationRequiredError(t, result, err)
+		pending, ok := manager.Pending(eid)
+		if !ok {
+			t.Fatal("the pending authorization must stay valid")
+		}
+		if pending.ToolName != "" {
+			t.Fatalf("pending.ToolName = %q, want the empty tool name of a params-less call", pending.ToolName)
+		}
+		if pending.SessionID != "session-no-params-url" {
+			t.Fatalf("pending.SessionID = %q, want %q", pending.SessionID, "session-no-params-url")
+		}
+		if len(downstream.calls) != 0 {
+			t.Fatalf("downstream calls = %d, want 0", len(downstream.calls))
+		}
+	})
 }
 
-// TestSessionAuthMiddlewareTimeoutKeepsPendingForRetry verifies a sign-in that
-// misses the elicitation wait keeps the pending authorization alive, reuses it
-// on the next retry and lets the call run once the browser sign-in binds it.
-func TestSessionAuthMiddlewareTimeoutKeepsPendingForRetry(t *testing.T) {
-	manager := authsession.NewManager(authsession.Settings{})
-	session := newTestServerSession(t, "session-timeout")
-	var elicited []string
-	middleware := newSessionAuthMiddleware(manager, testAuthConfig(30*time.Millisecond),
-		func(_ context.Context, _ *mcp.ServerSession, p *mcp.ElicitParams) (*mcp.ElicitResult, error) {
-			elicited = append(elicited, p.ElicitationID)
-			return &mcp.ElicitResult{Action: elicitActionAccept}, nil
-		})
-	downstream := &recordingNext{result: successToolResult()}
-	handler := middleware(downstream.handle)
-	req := newAuthToolCall(session, mcpapiv1.ToolGroupGet, nil, nil)
-
-	result, err := handler(context.Background(), toolsCallMethod, req)
-	if err != nil {
-		t.Fatalf("middleware() error = %v, want nil", err)
-	}
-	_, text := requireAuthRequiredFrame(t, result)
-	if !strings.Contains(text, "has not finished yet") || !strings.Contains(text, token.HeaderName) {
-		t.Fatalf("frame text = %q, want the pending sign-in guidance", text)
-	}
-	if len(elicited) != 1 {
-		t.Fatalf("elicit calls = %d, want 1", len(elicited))
-	}
-	firstEID := elicited[0]
-	if _, ok := manager.Pending(firstEID); !ok {
-		t.Fatal("the pending authorization must stay valid until its TTL")
-	}
-	if len(downstream.calls) != 0 {
-		t.Fatalf("downstream calls = %d, want 0", len(downstream.calls))
+// TestEffectiveProtocolVersion checks the requested protocol versions are
+// normalized the same way the pinned MCP go-sdk negotiates them.
+func TestEffectiveProtocolVersion(t *testing.T) {
+	cases := []struct {
+		requested string
+		want      string
+	}{
+		{requested: "2025-11-25", want: "2025-11-25"},
+		{requested: "2025-06-18", want: "2025-06-18"},
+		{requested: "2025-03-26", want: "2025-03-26"},
+		{requested: "2024-11-05", want: "2024-11-05"},
+		{requested: "2026-07-28", want: latestProtocolVersion},
+		{requested: "", want: latestProtocolVersion},
 	}
 
-	result, err = handler(context.Background(), toolsCallMethod, req)
-	if err != nil {
-		t.Fatalf("second middleware() error = %v, want nil", err)
-	}
-	requireAuthRequiredFrame(t, result)
-	if len(elicited) != 2 || elicited[1] != firstEID {
-		t.Fatalf("retry elicited %v, want the reused identifier %q", elicited, firstEID)
-	}
-	if len(downstream.calls) != 0 {
-		t.Fatalf("downstream calls = %d, want 0", len(downstream.calls))
-	}
-
-	if _, err := manager.Bind(firstEID, authsession.Credential{Token: "late-token", UserName: "alice"}); err != nil {
-		t.Fatalf("Bind() error = %v", err)
-	}
-
-	result, err = handler(context.Background(), toolsCallMethod, req)
-	if err != nil {
-		t.Fatalf("third middleware() error = %v, want nil", err)
-	}
-	if result != downstream.result {
-		t.Fatalf("third middleware() result = %#v, want the downstream result", result)
-	}
-	if len(elicited) != 2 {
-		t.Fatalf("elicit calls = %d, want 2", len(elicited))
-	}
-	if len(downstream.calls) != 1 {
-		t.Fatalf("downstream calls = %d, want 1", len(downstream.calls))
-	}
-	got, ok := token.FromContext(downstream.calls[0].ctx)
-	if !ok || got != "late-token" {
-		t.Fatalf("downstream token = (%q, %t), want (\"late-token\", true)", got, ok)
+	for _, tc := range cases {
+		if got := effectiveProtocolVersion(tc.requested); got != tc.want {
+			t.Fatalf("effectiveProtocolVersion(%q) = %q, want %q", tc.requested, got, tc.want)
+		}
 	}
 }
 
@@ -963,12 +1040,7 @@ func TestSessionAuthMiddlewareObserveResultClearsCredential(t *testing.T) {
 			manager := authsession.NewManager(authsession.Settings{})
 			bindSessionCredential(t, manager, "session-observe", "session-token")
 			session := newTestServerSession(t, "session-observe")
-			elicitCalls := 0
-			middleware := newSessionAuthMiddleware(manager, testAuthConfig(time.Second),
-				func(context.Context, *mcp.ServerSession, *mcp.ElicitParams) (*mcp.ElicitResult, error) {
-					elicitCalls++
-					return &mcp.ElicitResult{Action: elicitActionAccept}, nil
-				})
+			middleware := NewSessionAuthMiddleware(manager, testAuthConfig())
 
 			var wantResult mcp.Result
 			var wantErr error
@@ -987,9 +1059,6 @@ func TestSessionAuthMiddlewareObserveResultClearsCredential(t *testing.T) {
 			if (err == nil) != (wantErr == nil) || (wantErr != nil && err.Error() != wantErr.Error()) {
 				t.Fatalf("middleware() error = %v, want %v", err, wantErr)
 			}
-			if elicitCalls != 0 {
-				t.Fatalf("elicit calls = %d, want 0", elicitCalls)
-			}
 			if _, stillBound := manager.Credential("session-observe"); stillBound == tc.clears {
 				t.Fatalf("credential bound = %t, want cleared = %t", stillBound, tc.clears)
 			}
@@ -998,58 +1067,104 @@ func TestSessionAuthMiddlewareObserveResultClearsCredential(t *testing.T) {
 }
 
 // TestSessionAuthMiddlewareReElicitsAfterCredentialCleared verifies a call
-// rejected with an invalid token drops the bound credential so the next call
-// starts a new elicitation.
+// rejected with an invalid or an expired token drops the bound credential so
+// the next call starts a fresh URLElicitationRequiredError with a new
+// identifier.
 func TestSessionAuthMiddlewareReElicitsAfterCredentialCleared(t *testing.T) {
-	manager := authsession.NewManager(authsession.Settings{})
-	bindSessionCredential(t, manager, "session-reelicit", "stale-token")
-	session := newTestServerSession(t, "session-reelicit")
-	elicitCalls := 0
-	middleware := newSessionAuthMiddleware(manager, testAuthConfig(time.Second),
-		func(context.Context, *mcp.ServerSession, *mcp.ElicitParams) (*mcp.ElicitResult, error) {
-			elicitCalls++
-			return &mcp.ElicitResult{Action: "decline"}, nil
+	cases := []struct {
+		name      string
+		errorCode int
+	}{
+		{name: "invalid token", errorCode: code.ErrAuthTokenInvalid},
+		{name: "expired token", errorCode: code.ErrAuthTokenExpired},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			const sessionID = "session-reelicit"
+			manager := authsession.NewManager(authsession.Settings{})
+			bindSessionCredential(t, manager, sessionID, "stale-token")
+			session := newURLElicitationTestSession(t, sessionID)
+			middleware := NewSessionAuthMiddleware(manager, testAuthConfig())
+			req := newAuthToolCall(session, mcpapiv1.ToolGroupGet, nil, nil)
+			rejectedFrame := func() *mcp.CallToolResult {
+				return &mcp.CallToolResult{
+					IsError: true,
+					Meta:    mcp.Meta{mcpapiv1.MetaKeyErrorCode: tc.errorCode},
+				}
+			}
+
+			firstRejected := &recordingNext{result: rejectedFrame()}
+			result, err := middleware(firstRejected.handle)(context.Background(), toolsCallMethod, req)
+			if err != nil {
+				t.Fatalf("first middleware() error = %v, want nil", err)
+			}
+			if result != firstRejected.result {
+				t.Fatalf("first middleware() result = %#v, want the downstream frame unchanged", result)
+			}
+			if len(firstRejected.calls) != 1 {
+				t.Fatalf("first downstream calls = %d, want 1", len(firstRejected.calls))
+			}
+			if _, ok := manager.Credential(sessionID); ok {
+				t.Fatal("the rejected credential must be cleared")
+			}
+
+			downstream := &recordingNext{}
+			handler := middleware(downstream.handle)
+			result, err = handler(context.Background(), toolsCallMethod, req)
+			firstEID, _ := requireURLElicitationRequiredError(t, result, err)
+			if _, ok := manager.Pending(firstEID); !ok {
+				t.Fatal("the fresh pending authorization must stay valid")
+			}
+			if len(downstream.calls) != 0 {
+				t.Fatalf("downstream calls after the clear = %d, want 0", len(downstream.calls))
+			}
+
+			if _, err := manager.Bind(firstEID, authsession.Credential{Token: "fresh-token", UserName: "alice"}); err != nil {
+				t.Fatalf("Bind() error = %v", err)
+			}
+
+			secondRejected := &recordingNext{result: rejectedFrame()}
+			result, err = middleware(secondRejected.handle)(context.Background(), toolsCallMethod, req)
+			if err != nil {
+				t.Fatalf("second middleware() error = %v, want nil", err)
+			}
+			if result != secondRejected.result {
+				t.Fatalf("second middleware() result = %#v, want the downstream frame unchanged", result)
+			}
+			if len(secondRejected.calls) != 1 {
+				t.Fatalf("second downstream calls = %d, want 1", len(secondRejected.calls))
+			}
+			if _, ok := manager.Credential(sessionID); ok {
+				t.Fatal("the rejected fresh credential must be cleared")
+			}
+
+			result, err = handler(context.Background(), toolsCallMethod, req)
+			secondEID, _ := requireURLElicitationRequiredError(t, result, err)
+			if secondEID == firstEID {
+				t.Fatalf("second elicitation identifier = %q, want a fresh one", secondEID)
+			}
+			if _, ok := manager.Pending(firstEID); ok {
+				t.Fatalf("the consumed pending %q must not be revived", firstEID)
+			}
+			pending, ok := manager.Pending(secondEID)
+			if !ok {
+				t.Fatal("the fresh pending authorization must stay valid")
+			}
+			if pending.SessionID != sessionID {
+				t.Fatalf("pending.SessionID = %q, want %q", pending.SessionID, sessionID)
+			}
+			if len(downstream.calls) != 0 {
+				t.Fatalf("downstream calls before the fresh bind = %d, want 0", len(downstream.calls))
+			}
 		})
-	req := newAuthToolCall(session, mcpapiv1.ToolGroupGet, nil, nil)
-
-	rejected := &recordingNext{
-		result: &mcp.CallToolResult{
-			IsError: true,
-			Meta:    mcp.Meta{mcpapiv1.MetaKeyErrorCode: code.ErrAuthTokenInvalid},
-		},
-	}
-	result, err := middleware(rejected.handle)(context.Background(), toolsCallMethod, req)
-	if err != nil {
-		t.Fatalf("first middleware() error = %v, want nil", err)
-	}
-	if result != rejected.result {
-		t.Fatalf("first middleware() result = %#v, want the downstream frame unchanged", result)
-	}
-	if _, ok := manager.Credential("session-reelicit"); ok {
-		t.Fatal("the rejected credential must be cleared")
-	}
-
-	declined := &recordingNext{}
-	result, err = middleware(declined.handle)(context.Background(), toolsCallMethod, req)
-	if err != nil {
-		t.Fatalf("second middleware() error = %v, want nil", err)
-	}
-	_, text := requireAuthRequiredFrame(t, result)
-	if !strings.Contains(text, `"decline"`) {
-		t.Fatalf("frame text = %q, want the declined action", text)
-	}
-	if elicitCalls != 1 {
-		t.Fatalf("elicit calls = %d, want 1", elicitCalls)
-	}
-	if len(declined.calls) != 0 {
-		t.Fatalf("downstream calls = %d, want 0", len(declined.calls))
 	}
 }
 
 // TestSessionAuthMiddlewareNilManagerPassesThrough verifies a middleware built
 // without a manager, the disabled configuration, changes nothing.
 func TestSessionAuthMiddlewareNilManagerPassesThrough(t *testing.T) {
-	middleware := NewSessionAuthMiddleware(nil, testAuthConfig(time.Second))
+	middleware := NewSessionAuthMiddleware(nil, testAuthConfig())
 	session := newTestServerSession(t, "session-nil-manager")
 	downstream := &recordingNext{result: successToolResult()}
 
@@ -1084,7 +1199,7 @@ func TestInstallSessionAuthPrependsMiddleware(t *testing.T) {
 		}
 	})
 	config.ReceiveMiddlewares = []mcp.Middleware{marker}
-	InstallSessionAuth(config, manager, testAuthConfig(time.Second))
+	InstallSessionAuth(config, manager, testAuthConfig())
 	if len(config.ReceiveMiddlewares) != 2 {
 		t.Fatalf("ReceiveMiddlewares length = %d, want 2", len(config.ReceiveMiddlewares))
 	}
@@ -1111,43 +1226,36 @@ func TestInstallSessionAuthPrependsMiddleware(t *testing.T) {
 		t.Fatalf("downstream calls = %d, want 0", len(downstream.calls))
 	}
 
-	InstallSessionAuth(config, nil, testAuthConfig(time.Second))
+	InstallSessionAuth(config, nil, testAuthConfig())
 	if len(config.ReceiveMiddlewares) != 2 {
 		t.Fatalf("InstallSessionAuth() with a nil manager changed the middlewares to %d", len(config.ReceiveMiddlewares))
 	}
-	InstallSessionAuth(nil, manager, testAuthConfig(time.Second))
+	InstallSessionAuth(nil, manager, testAuthConfig())
 }
 
 // TestSessionAuthMiddlewareIsolatesSessions checks the credentials and the
-// elicitation transactions of one session never affect another, and an
-// explicit token never clears the bound credential of the session.
+// sign-in transactions of one session never affect another, and an explicit
+// token never clears the bound credential of the session.
 func TestSessionAuthMiddlewareIsolatesSessions(t *testing.T) {
 	manager := authsession.NewManager(authsession.Settings{})
 	bindSessionCredential(t, manager, "session-a", "token-a")
 	sessionA := newTestServerSession(t, "session-a")
-	sessionB := newTestServerSession(t, "session-b")
+	sessionB := newURLElicitationTestSession(t, "session-b")
 
-	elicitCalls := 0
-	middleware := newSessionAuthMiddleware(manager, testAuthConfig(time.Second),
-		func(context.Context, *mcp.ServerSession, *mcp.ElicitParams) (*mcp.ElicitResult, error) {
-			elicitCalls++
-			return &mcp.ElicitResult{Action: "decline"}, nil
-		})
+	middleware := NewSessionAuthMiddleware(manager, testAuthConfig())
 
-	// Session B has no credential: the declined sign-in must refuse it
-	// without touching the credential of session A.
+	// Session B has no credential: it receives the -32042 error pointing at
+	// its own sign-in without touching the credential of session A.
 	rejected := &recordingNext{result: successToolResult()}
 	result, err := middleware(rejected.handle)(context.Background(), toolsCallMethod,
 		newAuthToolCall(sessionB, mcpapiv1.ToolGroupGet, nil, nil))
-	if err != nil {
-		t.Fatalf("middleware() error = %v, want nil", err)
+	sessionBEID, _ := requireURLElicitationRequiredError(t, result, err)
+	pendingB, ok := manager.Pending(sessionBEID)
+	if !ok {
+		t.Fatal("the pending authorization of session B must stay valid")
 	}
-	_, text := requireAuthRequiredFrame(t, result)
-	if !strings.Contains(text, `"decline"`) || !strings.Contains(text, token.HeaderName) {
-		t.Fatalf("frame text = %q, want the declined action and the %s header", text, token.HeaderName)
-	}
-	if elicitCalls != 1 {
-		t.Fatalf("elicit calls = %d, want 1", elicitCalls)
+	if pendingB.SessionID != "session-b" {
+		t.Fatalf("pending.SessionID = %q, want %q", pendingB.SessionID, "session-b")
 	}
 	if len(rejected.calls) != 0 {
 		t.Fatalf("downstream calls for session-b = %d, want 0", len(rejected.calls))
@@ -1156,7 +1264,7 @@ func TestSessionAuthMiddlewareIsolatesSessions(t *testing.T) {
 		t.Fatalf("Credential(session-a) = (%+v, %t), want token-a untouched", cred, ok)
 	}
 	if _, ok := manager.Credential("session-b"); ok {
-		t.Fatal("the declined sign-in must not bind a credential to session-b")
+		t.Fatal("the pending sign-in must not bind a credential to session-b")
 	}
 
 	// The resource path behind the guard keeps refusing session B as well.
@@ -1207,7 +1315,7 @@ func TestSessionAuthMiddlewareIsolatesSessions(t *testing.T) {
 	}
 
 	// The next call without an explicit token still runs with the bound
-	// credential and does not start a new elicitation.
+	// credential and does not start a new sign-in.
 	bound := &recordingNext{result: successToolResult()}
 	result, err = middleware(bound.handle)(context.Background(), toolsCallMethod,
 		newAuthToolCall(sessionA, mcpapiv1.ToolGroupGet, nil, nil))
@@ -1220,8 +1328,8 @@ func TestSessionAuthMiddlewareIsolatesSessions(t *testing.T) {
 	if got, ok := token.FromContext(bound.calls[0].ctx); !ok || got != "token-a" {
 		t.Fatalf("bound downstream token = (%q, %t), want (\"token-a\", true)", got, ok)
 	}
-	if elicitCalls != 1 {
-		t.Fatalf("elicit calls = %d, want 1", elicitCalls)
+	if pending, ok := manager.Pending(sessionBEID); !ok || pending.SessionID != "session-b" {
+		t.Fatalf("Pending(%q) = (%+v, %t), want the untouched session-b pending", sessionBEID, pending, ok)
 	}
 }
 
@@ -1235,12 +1343,7 @@ func TestSessionAuthMiddlewareClearsOnlyTheRejectedSession(t *testing.T) {
 	sessionA := newTestServerSession(t, "session-reject-a")
 	sessionB := newTestServerSession(t, "session-reject-b")
 
-	elicitCalls := 0
-	middleware := newSessionAuthMiddleware(manager, testAuthConfig(time.Second),
-		func(context.Context, *mcp.ServerSession, *mcp.ElicitParams) (*mcp.ElicitResult, error) {
-			elicitCalls++
-			return &mcp.ElicitResult{Action: "decline"}, nil
-		})
+	middleware := NewSessionAuthMiddleware(manager, testAuthConfig())
 
 	seenTokens := make([]string, 0, 2)
 	downstream := &recordingNext{handler: func(ctx context.Context, _ string, _ mcp.Request) (mcp.Result, error) {
@@ -1281,9 +1384,6 @@ func TestSessionAuthMiddlewareClearsOnlyTheRejectedSession(t *testing.T) {
 	}
 	if len(seenTokens) != 2 || seenTokens[0] != "token-a" || seenTokens[1] != "token-b" {
 		t.Fatalf("downstream tokens = %v, want [token-a token-b]", seenTokens)
-	}
-	if elicitCalls != 0 {
-		t.Fatalf("elicit calls = %d, want 0", elicitCalls)
 	}
 	if cred, ok := manager.Credential("session-reject-b"); !ok || cred.Token != "token-b" {
 		t.Fatalf("Credential(session-reject-b) = (%+v, %t), want token-b still bound", cred, ok)

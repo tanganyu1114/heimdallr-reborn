@@ -222,6 +222,7 @@ func TestAuthorizePageDoesNotPersistOrLogCredentials(t *testing.T) {
 	}
 	for _, needle := range []string{
 		"credentials: 'omit'", "passwordInput.value = ''", "captchaInput.value = ''",
+		"apiSecretInput.value = ''",
 	} {
 		if !strings.Contains(page, needle) {
 			t.Fatalf("the authorization page does not contain %q", needle)
@@ -301,6 +302,8 @@ func TestAuthorizePageAndAssetRoutes(t *testing.T) {
 			"api/captcha",
 			"api/public-key",
 			"api/login",
+			"api/sdk-challenge",
+			"api/sdk-login",
 			"认证完成，请返回对话继续操作",
 		} {
 			if !strings.Contains(body, needle) {

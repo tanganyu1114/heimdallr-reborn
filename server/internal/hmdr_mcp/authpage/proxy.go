@@ -26,9 +26,11 @@ const (
 
 	// The upstream paths are fixed whitelist entries: the browser can never
 	// steer the proxy towards another endpoint.
-	upstreamCaptchaPath   = "/base/captcha"
-	upstreamPublicKeyPath = "/base/publicKey"
-	upstreamLoginPath     = "/base/login"
+	upstreamCaptchaPath      = "/base/captcha"
+	upstreamPublicKeyPath    = "/base/publicKey"
+	upstreamLoginPath        = "/base/login"
+	upstreamSDKChallengePath = "/base/sdkChallenge"
+	upstreamSDKLoginPath     = "/base/sdkLogin"
 )
 
 // apiCaptchaResponse is the minimal envelope of POST /base/captcha.
@@ -41,7 +43,8 @@ type apiCaptchaResponse struct {
 	} `json:"data"`
 }
 
-// apiPublicKeyResponse is the minimal envelope of POST /base/publicKey.
+// apiPublicKeyResponse is the minimal envelope of POST /base/publicKey and
+// POST /base/sdkChallenge.
 type apiPublicKeyResponse struct {
 	Code int    `json:"code"`
 	Msg  string `json:"msg"`
@@ -51,7 +54,8 @@ type apiPublicKeyResponse struct {
 	} `json:"data"`
 }
 
-// apiLoginResponse is the minimal envelope of POST /base/login.
+// apiLoginResponse is the minimal envelope of POST /base/login and
+// POST /base/sdkLogin.
 //
 // Only the fields the session needs are decoded. The token stays in memory
 // and is never echoed back to the browser.
@@ -158,16 +162,78 @@ func (h *Handler) handlePublicKey(c *gin.Context) {
 	})
 }
 
-// handleLogin proxies POST /base/login for a pending authorization, binds the
-// returned x-token to the MCP session that created the pending transaction
-// and answers the browser with a stripped payload.
+// handleSDKChallenge proxies POST /base/sdkChallenge for a pending
+// authorization. It forwards only the API key identifier the API server uses
+// to look up the personal key and answers with the public key and challenge
+// the browser encrypts the sign-in payload with.
+func (h *Handler) handleSDKChallenge(c *gin.Context) {
+	// TODO(security): rate limit the proxy routes and add per-session
+	// request quotas against brute force and resource exhaustion.
+	setNoStore(c)
+	if _, ok := h.pendingOrReject(c); !ok {
+		return
+	}
+	raw, ok := readJSONObject(c)
+	if !ok {
+		return
+	}
+	var request struct {
+		APIKey string `json:"apiKey"`
+	}
+	if err := json.Unmarshal(raw, &request); err != nil {
+		writeJSONError(c, http.StatusBadRequest, "the request body must be a JSON object")
+		return
+	}
+	payload, err := json.Marshal(map[string]string{"apiKey": request.APIKey})
+	if err != nil {
+		writeJSONError(c, http.StatusBadRequest, "the request body must be a JSON object")
+		return
+	}
+
+	data, err := h.postUpstream(c.Request.Context(), upstreamSDKChallengePath, payload)
+	if err != nil {
+		writeJSONError(c, http.StatusBadGateway, "the sign-in service is unavailable")
+		return
+	}
+	var upstream apiPublicKeyResponse
+	if err := json.Unmarshal(data, &upstream); err != nil {
+		writeJSONError(c, http.StatusBadGateway, "the sign-in service returned an unexpected response")
+		return
+	}
+	if upstream.Code != 0 {
+		c.JSON(http.StatusOK, gin.H{"code": upstream.Code, "msg": upstream.Msg})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"code": upstream.Code,
+		"msg":  upstream.Msg,
+		"data": gin.H{
+			"publicKey": upstream.Data.PublicKey,
+			"challenge": upstream.Data.Challenge,
+		},
+	})
+}
+
+// handleLogin proxies POST /base/login (account, password and captcha) for a
+// pending authorization.
 func (h *Handler) handleLogin(c *gin.Context) {
+	h.handleEncryptedLogin(c, upstreamLoginPath)
+}
+
+// handleSDKLogin proxies POST /base/sdkLogin (personal API key and secret)
+// for a pending authorization.
+func (h *Handler) handleSDKLogin(c *gin.Context) {
+	h.handleEncryptedLogin(c, upstreamSDKLoginPath)
+}
+
+// handleEncryptedLogin proxies an encrypted sign-in payload to a fixed
+// upstream login path for a pending authorization, binds the returned x-token
+// to the MCP session that created the pending transaction and answers the
+// browser with a stripped payload.
+func (h *Handler) handleEncryptedLogin(c *gin.Context, upstreamPath string) {
 	// TODO(security): rate limit login attempts, add a backoff after failed
 	// sign-ins and bind the browser to the authorization transaction with a
 	// one-time state cookie against CSRF.
-	// TODO(feature): proxy the personal API key sign-in endpoints
-	// (/base/sdkChallenge and /base/sdkLogin) as an alternative channel; this
-	// change only implements the account, password and captcha channel.
 	setNoStore(c)
 	pending, ok := h.pendingOrReject(c)
 	if !ok {
@@ -190,7 +256,7 @@ func (h *Handler) handleLogin(c *gin.Context) {
 		return
 	}
 
-	data, err := h.postUpstream(c.Request.Context(), upstreamLoginPath, payload)
+	data, err := h.postUpstream(c.Request.Context(), upstreamPath, payload)
 	if err != nil {
 		writeJSONError(c, http.StatusBadGateway, "the sign-in service is unavailable")
 		return

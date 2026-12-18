@@ -128,8 +128,10 @@ func TestRequire(t *testing.T) {
 		}
 		// The external text of an error code is the fixed sentence of the
 		// document, so the guidance travels as the cause of the coded error.
-		if cause := code.Cause(err); cause == nil || !strings.Contains(cause.Error(), token.HeaderName) {
-			t.Fatalf("the cause of the Require() error %q must mention the %s header", err, token.HeaderName)
+		cause := code.Cause(err)
+		if cause == nil || !strings.Contains(cause.Error(), "authorization page") ||
+			!strings.Contains(cause.Error(), "personal API key") {
+			t.Fatalf("the cause of the Require() error %q must point at the authorization page sign-in", err)
 		}
 	}
 

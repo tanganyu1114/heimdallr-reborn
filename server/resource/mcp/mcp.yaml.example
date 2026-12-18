@@ -13,11 +13,18 @@
 # the key is absent; the sections themselves may be omitted. A changed command
 # line flag, or an MCP_<SECTION>_<KEY> environment variable, wins over the file.
 #
-# The process needs no database and no service account. It answers with the
-# credential of the MCP caller: the client sends it in the X-Token header, as an
-# Authorization: Bearer token, or (for tool calls only) in the heimdallr/token
-# entry of the request _meta. A call without a credential fails with error code
-# 140101, and the process never authenticates on its own behalf.
+# The process needs no database and no service account. It never
+# authenticates on its own behalf: the caller signs in through the
+# authorization page of the auth section below, with a Heimdallr account
+# (password and captcha) or a personal API key (API key and secret). The
+# sign-in is proxied by the MCP service, the issued x-token stays in process
+# memory bound to the Mcp-Session-Id and never reaches the MCP client. A tool
+# call without a bound sign-in fails with error code 140101; when the auth
+# section is enabled, a credential-less tool call on a session that negotiated
+# MCP 2025-11-25 with the URL elicitation capability returns the official
+# URLElicitationRequiredError (-32042) carrying the authorization page URL, and
+# every other client receives error code 140105 whose message carries the
+# authorization page link.
 
 # The generic run options of the framework.
 server:
@@ -47,7 +54,7 @@ mcp:
   session-idle-timeout-minutes: 5
   server-name: heimdallr-mcp
   server-version: 0.1.0
-  instructions: "Heimdallr nginx configuration and connectivity toolset.\n\n中文：海姆达尔的 nginx 配置与连通性工具集。"
+  instructions: "Heimdallr nginx configuration and connectivity toolset.\n\nWhen a tool call needs a Heimdallr sign-in: a client that negotiated MCP 2025-11-25 and declared URL elicitation receives JSON-RPC error -32042 (URL elicitation required) carrying a one-time authorization page URL in data.elicitations; open that URL for the user, let the user sign in on the page with a Heimdallr account or a personal API key, then retry the same tool call on the same session (same Mcp-Session-Id). Other clients receive tool error code 140105 whose message carries the authorization page link: show the link to the user, wait for the user to sign in on the page with a Heimdallr account or a personal API key, then retry the same tool call. Never ask the user to paste a password, captcha, API key or any other credential into the chat.\n\n中文：海姆达尔的 nginx 配置与连通性工具集。\n\n工具调用需要先完成海姆达尔登录时：已协商 MCP 2025-11-25 且声明 URL elicitation 能力的客户端会收到 JSON-RPC 错误 -32042（URL elicitation required），其 data.elicitations 携带一次性授权页链接；请让用户在浏览器中打开该链接，在授权页使用海姆达尔账号或个人 API Key 完成登录后，在同一会话（同一 Mcp-Session-Id）重试原工具调用。其它客户端会收到工具错误码 140105，其错误信息携带授权页链接；请把链接展示给用户，待用户在授权页使用海姆达尔账号或个人 API Key 完成登录后重试原工具调用。不要让用户在对话中粘贴密码、验证码、API Key 或其它凭据。"
   # The accepted initialize protocol versions. Empty accepts every version the
   # MCP SDK supports; a non-empty list can only narrow that table, never extend
   # it.
@@ -128,6 +135,39 @@ connectivity:
   # The number of probes running at the same time across all callers. Zero
   # means unbounded.
   max-concurrent: 4
+
+# URL elicitation sign-in. Off by default: no authorization page is mounted
+# and a tool call without a sign-in fails with error code 140101. Turning it on
+# publishes the authorization page under auth.path-prefix and proxies the
+# public sign-in endpoints of the API server. A tool call without a bound
+# sign-in on a session that negotiated MCP 2025-11-25 and declared
+# capabilities.elicitation.url returns the official URLElicitationRequiredError
+# (-32042) carrying a URL-mode elicitation of the authorization page, so the
+# client asks the user to open the page in a browser and sign in with a
+# Heimdallr account or a personal API key. Clients that did not negotiate
+# 2025-11-25 with that capability receive error code 140105 whose message
+# carries the authorization page link instead. The issued x-token is kept only
+# in process memory, associated with the Mcp-Session-Id that signed in, and
+# never reaches the MCP client.
+#
+# Prerequisites when enabled:
+# - auth.public-base-url must be reachable from the user's browser, e.g.
+#   http://127.0.0.1:8890;
+# - the Heimdallr API server must run with system.use-multipoint=false: the
+#   multi-point sign-in blacklists the previous token of the same user, which
+#   would invalidate credentials bound to other MCP sessions;
+# - the MCP service must run as a single instance, or route each
+#   Mcp-Session-Id to the same replica: the session associations and the API
+#   captcha/challenge state live in process memory.
+auth:
+  enabled: false
+  # Browser reachable origin of this MCP service; required when enabled.
+  public-base-url: ""
+  path-prefix: /mcp-auth
+  pending-ttl: 5m
+  session-ttl: 8h
+  max-pending: 1024
+  max-sessions: 1024
 
 # The process logger. Info entries go to output-paths, errors to stderr.
 log:

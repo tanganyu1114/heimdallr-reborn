@@ -499,6 +499,8 @@ func TestProxyRejectsInvalidAndOversizedRequests(t *testing.T) {
 		{path: "api/captcha", body: []byte(`{}`)},
 		{path: "api/public-key", body: []byte(`{"captchaId":"cap-1"}`)},
 		{path: "api/login", body: []byte(`{"encrypted_data":"cipher"}`)},
+		{path: "api/sdk-challenge", body: []byte(`{"apiKey":"k"}`)},
+		{path: "api/sdk-login", body: []byte(`{"encrypted_data":"cipher"}`)},
 	}
 
 	for _, route := range routes {
@@ -678,6 +680,292 @@ func TestProxyLoginTrimsTokenAndRejectsExpiredCredential(t *testing.T) {
 		}
 		if _, ok := manager.Pending(pending.EID); !ok {
 			t.Fatal("an expired credential must keep the pending authorization for a retry")
+		}
+	})
+}
+
+// TestProxySDKChallengeForwardsWhitelistedAPIKey verifies the personal API
+// key challenge proxy hits /base/sdkChallenge, forwards only the API key
+// identifier, drops every other browser field and strips the upstream answer
+// down to the documented envelope.
+func TestProxySDKChallengeForwardsWhitelistedAPIKey(t *testing.T) {
+	upstream := newFakeUpstream(t, func(w http.ResponseWriter, call upstreamCall) {
+		if call.path != upstreamSDKChallengePath {
+			http.NotFound(w, &http.Request{})
+			return
+		}
+		writeUpstreamJSON(w, http.StatusOK, `{"code":0,"msg":"获取成功","data":{"publicKey":"SDK-PUBLIC-KEY","challenge":"SDK-CHALLENGE","secret":"drop-me"},"extra":"drop-me"}`)
+	})
+	manager, pending := newPendingAuth(t)
+	handler := newTestHandler(t, manager, Config{APIBaseURL: upstream.server.URL})
+	router := newTestRouter(t, handler)
+
+	browserHeaders := map[string]string{
+		"Cookie":        "session=browser-cookie",
+		"Authorization": "Bearer browser-token",
+		"X-Custom":      "browser-header",
+	}
+	response := serve(router, http.MethodPost,
+		"/mcp-auth/api/sdk-challenge?eid="+pending.EID,
+		[]byte(`{"apiKey":"key-id","apiSecret":"drop-me","extra":"drop-me"}`), browserHeaders)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", response.Code, response.Body.String())
+	}
+	if got := response.Header().Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("Cache-Control = %q, want no-store", got)
+	}
+	body := response.Body.String()
+	if strings.Contains(body, "drop-me") || strings.Contains(body, "secret") {
+		t.Fatalf("the response leaked an upstream field: %s", body)
+	}
+	var payload struct {
+		Code int            `json:"code"`
+		Msg  string         `json:"msg"`
+		Data map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+	if payload.Code != 0 || len(payload.Data) != 2 ||
+		payload.Data["publicKey"] != "SDK-PUBLIC-KEY" || payload.Data["challenge"] != "SDK-CHALLENGE" {
+		t.Fatalf("unexpected envelope: %+v", payload)
+	}
+
+	calls := upstream.snapshot()
+	if len(calls) != 1 {
+		t.Fatalf("got %d upstream calls, want 1", len(calls))
+	}
+	call := calls[0]
+	if call.method != http.MethodPost || call.path != upstreamSDKChallengePath {
+		t.Fatalf("upstream call = %s %s, want POST %s", call.method, call.path, upstreamSDKChallengePath)
+	}
+	var forwarded map[string]any
+	if err := json.Unmarshal(call.body, &forwarded); err != nil {
+		t.Fatalf("unmarshal forwarded body: %v", err)
+	}
+	if len(forwarded) != 1 || forwarded["apiKey"] != "key-id" {
+		t.Fatalf("forwarded body = %v, want only apiKey", forwarded)
+	}
+	for _, forbidden := range []string{"Cookie", "Authorization", "X-Custom"} {
+		if got := call.header.Get(forbidden); got != "" {
+			t.Fatalf("the proxy forwarded the browser header %s=%q", forbidden, got)
+		}
+	}
+}
+
+// TestProxySDKChallengeBusinessFailureEchoesOnlyStatus verifies a business
+// failure of the challenge endpoint echoes only code and msg and keeps the
+// pending authorization usable for a retry.
+func TestProxySDKChallengeBusinessFailureEchoesOnlyStatus(t *testing.T) {
+	upstream := newFakeUpstream(t, func(w http.ResponseWriter, call upstreamCall) {
+		writeUpstreamJSON(w, http.StatusOK, `{"code":7,"msg":"API Key 不存在","data":{"token":"leak-token","publicKey":"leak-key"}}`)
+	})
+	manager, pending := newPendingAuth(t)
+	handler := newTestHandler(t, manager, Config{APIBaseURL: upstream.server.URL})
+	router := newTestRouter(t, handler)
+
+	response := serve(router, http.MethodPost,
+		"/mcp-auth/api/sdk-challenge?eid="+pending.EID,
+		[]byte(`{"apiKey":"unknown-key"}`), nil)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", response.Code)
+	}
+	if got := response.Header().Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("Cache-Control = %q, want no-store", got)
+	}
+	body := response.Body.String()
+	for _, forbidden := range []string{"leak-token", "leak-key", `"data"`} {
+		if strings.Contains(body, forbidden) {
+			t.Fatalf("the failure response leaked %q: %s", forbidden, body)
+		}
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+	if len(payload) != 2 || payload["code"] != float64(7) || payload["msg"] != "API Key 不存在" {
+		t.Fatalf("unexpected failure envelope: %v", payload)
+	}
+	if _, ok := manager.Pending(pending.EID); !ok {
+		t.Fatal("a failed challenge must keep the pending authorization for a retry")
+	}
+}
+
+// TestProxySDKLoginBindsCredentialAndStripsToken verifies the personal API
+// key login proxy binds the intercepted x-token to the session of the pending
+// authorization and returns only userName and expiresAt to the browser.
+func TestProxySDKLoginBindsCredentialAndStripsToken(t *testing.T) {
+	const (
+		issuedToken = "sdk-jwt-secret-token"
+		apiKey      = "sdk-api-key-secret"
+		expiresAt   = int64(1893456000000)
+	)
+	upstream := newFakeUpstream(t, func(w http.ResponseWriter, call upstreamCall) {
+		if call.path != upstreamSDKLoginPath {
+			http.NotFound(w, &http.Request{})
+			return
+		}
+		writeUpstreamJSON(w, http.StatusOK, `{
+			"code": 0,
+			"msg": "登录成功",
+			"data": {
+				"user": {
+					"ID": 42,
+					"userName": "alice",
+					"apiKey": "`+apiKey+`",
+					"uuid": "uuid-secret",
+					"password": "password-secret"
+				},
+				"token": "`+issuedToken+`",
+				"expiresAt": 1893456000000,
+				"apiKey": "outer-`+apiKey+`"
+			},
+			"extra": "drop-me"
+		}`)
+	})
+	manager, pending := newPendingAuth(t)
+	handler := newTestHandler(t, manager, Config{APIBaseURL: upstream.server.URL})
+	router := newTestRouter(t, handler)
+
+	browserHeaders := map[string]string{
+		"Cookie":        "session=browser-cookie",
+		"Authorization": "Bearer browser-token",
+		"X-Custom":      "browser-header",
+	}
+	response := serve(router, http.MethodPost,
+		"/mcp-auth/api/sdk-login?eid="+pending.EID,
+		[]byte(`{"encrypted_data":"cipher-text","extra":"drop-me"}`), browserHeaders)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", response.Code, response.Body.String())
+	}
+	if got := response.Header().Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("Cache-Control = %q, want no-store", got)
+	}
+	body := response.Body.String()
+	for _, forbidden := range []string{
+		issuedToken, apiKey, "uuid-secret", "password-secret", "drop-me",
+		`"token"`, `"apiKey"`, `"uuid"`, `"password"`,
+	} {
+		if strings.Contains(body, forbidden) {
+			t.Fatalf("the login response leaked %q: %s", forbidden, body)
+		}
+	}
+	var payload struct {
+		Code int            `json:"code"`
+		Msg  string         `json:"msg"`
+		Data map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+	if payload.Code != 0 || payload.Msg != "登录成功" || len(payload.Data) != 2 ||
+		payload.Data["userName"] != "alice" || payload.Data["expiresAt"] != float64(expiresAt) {
+		t.Fatalf("unexpected login envelope: %+v", payload)
+	}
+
+	calls := upstream.snapshot()
+	if len(calls) != 1 {
+		t.Fatalf("got %d upstream calls, want 1", len(calls))
+	}
+	call := calls[0]
+	if call.method != http.MethodPost || call.path != upstreamSDKLoginPath {
+		t.Fatalf("upstream call = %s %s, want POST %s", call.method, call.path, upstreamSDKLoginPath)
+	}
+	var forwarded map[string]any
+	if err := json.Unmarshal(call.body, &forwarded); err != nil {
+		t.Fatalf("unmarshal forwarded body: %v", err)
+	}
+	if len(forwarded) != 1 || forwarded["encrypted_data"] != "cipher-text" {
+		t.Fatalf("forwarded body = %v, want only encrypted_data", forwarded)
+	}
+	for _, forbidden := range []string{"Cookie", "Authorization", "X-Custom"} {
+		if got := call.header.Get(forbidden); got != "" {
+			t.Fatalf("the proxy forwarded the browser header %s=%q", forbidden, got)
+		}
+	}
+
+	credential, ok := manager.Credential("session-a")
+	if !ok {
+		t.Fatal("the login proxy must bind a credential to the waiting session")
+	}
+	if credential.Token != issuedToken {
+		t.Fatalf("bound token = %q, want the issued token", credential.Token)
+	}
+	if credential.UserID != 42 || credential.UserName != "alice" {
+		t.Fatalf("unexpected bound identity: %+v", credential)
+	}
+	if !credential.APITokenExpiresAt.Equal(time.UnixMilli(expiresAt)) {
+		t.Fatalf("APITokenExpiresAt = %v, want %v", credential.APITokenExpiresAt, time.UnixMilli(expiresAt))
+	}
+	if _, ok := manager.Pending(pending.EID); ok {
+		t.Fatal("the pending authorization must be consumed by a successful login")
+	}
+
+	// The same elicitation id cannot be replayed.
+	replay := serve(router, http.MethodPost,
+		"/mcp-auth/api/sdk-login?eid="+pending.EID,
+		[]byte(`{"encrypted_data":"second-cipher"}`), nil)
+	if replay.Code != http.StatusGone {
+		t.Fatalf("replayed login status = %d, want 410", replay.Code)
+	}
+	if len(upstream.snapshot()) != 1 {
+		t.Fatal("a replayed login must not reach the upstream API")
+	}
+}
+
+// TestProxySDKLoginBusinessFailureKeepsPending verifies a rejected personal API
+// key login binds nothing, keeps the pending authorization usable for a retry
+// and echoes only code and msg.
+func TestProxySDKLoginBusinessFailureKeepsPending(t *testing.T) {
+	upstream := newFakeUpstream(t, func(w http.ResponseWriter, call upstreamCall) {
+		writeUpstreamJSON(w, http.StatusOK, `{"code":7,"msg":"API Key 或 API Secret 错误","data":{"token":"should-not-leak","user":{"ID":1,"userName":"bob"}}}`)
+	})
+	manager, pending := newPendingAuth(t)
+	handler := newTestHandler(t, manager, Config{APIBaseURL: upstream.server.URL})
+	router := newTestRouter(t, handler)
+
+	response := serve(router, http.MethodPost,
+		"/mcp-auth/api/sdk-login?eid="+pending.EID,
+		[]byte(`{"encrypted_data":"cipher-text"}`), nil)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", response.Code)
+	}
+	body := response.Body.String()
+	if strings.Contains(body, "should-not-leak") || strings.Contains(body, `"data"`) {
+		t.Fatalf("the failure response leaked upstream data: %s", body)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+	if len(payload) != 2 || payload["code"] != float64(7) || payload["msg"] != "API Key 或 API Secret 错误" {
+		t.Fatalf("unexpected failure envelope: %v", payload)
+	}
+	if _, ok := manager.Credential("session-a"); ok {
+		t.Fatal("a failed login must not bind a credential")
+	}
+	if _, ok := manager.Pending(pending.EID); !ok {
+		t.Fatal("a failed login must keep the pending authorization for a retry")
+	}
+
+	t.Run("upstream failure answers bad gateway without binding", func(t *testing.T) {
+		failing := newFakeUpstream(t, func(w http.ResponseWriter, call upstreamCall) {
+			writeUpstreamJSON(w, http.StatusOK, `{"code":0,"msg":"登录成功","data":{"user":{"ID":1,"userName":"alice"},"token":"  ","expiresAt":1}}`)
+		})
+		failingHandler := newTestHandler(t, manager, Config{APIBaseURL: failing.server.URL})
+		failingRouter := newTestRouter(t, failingHandler)
+
+		gateway := serve(failingRouter, http.MethodPost,
+			"/mcp-auth/api/sdk-login?eid="+pending.EID,
+			[]byte(`{"encrypted_data":"cipher-text"}`), nil)
+		if gateway.Code != http.StatusBadGateway {
+			t.Fatalf("status = %d, want 502: %s", gateway.Code, gateway.Body.String())
+		}
+		if _, ok := manager.Credential("session-a"); ok {
+			t.Fatal("an upstream failure must not bind a credential")
+		}
+		if _, ok := manager.Pending(pending.EID); !ok {
+			t.Fatal("an upstream failure must keep the pending authorization for a retry")
 		}
 	})
 }

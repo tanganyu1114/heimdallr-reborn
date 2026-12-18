@@ -38,7 +38,6 @@ func testSessionAuthOptions() *options.AuthConfig {
 		PathPrefix:    options.DefaultAuthPathPrefix,
 		PendingTTL:    3 * time.Minute,
 		SessionTTL:    2 * time.Hour,
-		ElicitWait:    15 * time.Second,
 		MaxPending:    12,
 		MaxSessions:   34,
 	}

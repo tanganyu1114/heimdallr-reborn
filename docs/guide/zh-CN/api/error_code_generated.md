@@ -16,11 +16,11 @@ Heimdallr 系统支持的错误码列表如下：
 | ---------- | ---- | --------- | ----------- | --------- |
 | ErrReserved | 1 | 500 | Reserved placeholder of the Heimdallr code space, it is never returned to a caller |  |
 | ErrUnknown | 140001 | 500 | Contact the Heimdallr administrator with the error details for investigation |  |
-| ErrAuthTokenMissing | 140101 | 401 | Send the request with the caller credential in the configured token header |  |
-| ErrAuthTokenInvalid | 140102 | 401 | Obtain a new Heimdallr token for that caller and repeat the request |  |
-| ErrAuthTokenExpired | 140103 | 401 | Refresh the Heimdallr token of the caller and repeat the request |  |
+| ErrAuthTokenMissing | 140101 | 401 | Sign in to Heimdallr through the authorization page with an account or a personal API key, then repeat the request |  |
+| ErrAuthTokenInvalid | 140102 | 401 | Sign in again through the authorization page with an account or a personal API key, then repeat the request |  |
+| ErrAuthTokenExpired | 140103 | 401 | Renew the Heimdallr sign-in through the authorization page with an account or a personal API key, then repeat the request |  |
 | ErrPermissionDenied | 140104 | 403 | Ask the Heimdallr administrator to grant the Casbin policy of that operation to the caller |  |
-| ErrAuthRequired | 140105 | 401 | Complete the Heimdallr sign-in through the elicitation URL and repeat the tool call, or send the caller token in the configured token header |  |
+| ErrAuthRequired | 140105 | 401 | Complete the Heimdallr sign-in through the authorization page with an account or a personal API key, then repeat the tool call |  |
 | ErrInvalidArgument | 140201 | 400 | Check the tool arguments against the input schema of the tool and repeat the call |  |
 | ErrConfirmRequired | 140202 | 400 | Repeat the call with the confirm argument set to true to accept the state change |  |
 | ErrProbeThrottled | 140301 | 429 | Retry the connectivity check at or after the retry-after instant of the answer |  |

@@ -14,19 +14,16 @@ const (
 	// DefaultAuthPathPrefix is the URL prefix the authorization page is mounted
 	// under.
 	DefaultAuthPathPrefix = "/mcp-auth"
-
-	// DefaultAuthElicitWait is how long a tool call waits for the browser
-	// sign-in to complete after the client accepted the elicitation URL.
-	DefaultAuthElicitWait = 10 * time.Second
 )
 
 // AuthOptions configures the elicitation based sign-in of the MCP service.
 //
-// The section is off by default: with Enabled false every request keeps the
-// existing behavior of requiring an explicit caller credential. Turning it on
-// publishes the authorization page under PathPrefix, proxies the public login
-// endpoints of the Heimdallr API server and lets a tool call trigger a URL
-// elicitation when the request carries no credential yet.
+// The section is off by default: with Enabled false no authorization page is
+// mounted and a tool call without a caller sign-in fails with error code
+// 140101. Turning it on publishes the authorization page under PathPrefix,
+// proxies the public sign-in endpoints of the Heimdallr API server (account
+// with password and captcha, or personal API key and secret) and lets a tool
+// call trigger a URL elicitation when the session has no bound credential yet.
 type AuthOptions struct {
 	// Enabled turns the elicitation based sign-in on.
 	Enabled bool `json:"enabled" mapstructure:"enabled"`
@@ -45,13 +42,6 @@ type AuthOptions struct {
 	// SessionTTL caps the lifetime of a credential bound to an MCP session.
 	SessionTTL time.Duration `json:"session-ttl" mapstructure:"session-ttl"`
 
-	// ElicitWait is how long a tool call waits for the browser sign-in after
-	// the client accepted the elicitation URL. Complete replaces a zero value
-	// with DefaultAuthElicitWait; a negative value is rejected, and the
-	// effective value must stay below the HTTP write timeout of the server
-	// when one is configured.
-	ElicitWait time.Duration `json:"elicit-wait" mapstructure:"elicit-wait"`
-
 	// MaxPending bounds the number of pending authorizations kept in memory.
 	MaxPending int `json:"max-pending" mapstructure:"max-pending"`
 
@@ -66,7 +56,6 @@ func NewAuthOptions() *AuthOptions {
 		PathPrefix:  DefaultAuthPathPrefix,
 		PendingTTL:  authsession.DefaultPendingTTL,
 		SessionTTL:  authsession.DefaultSessionTTL,
-		ElicitWait:  DefaultAuthElicitWait,
 		MaxPending:  authsession.DefaultMaxPending,
 		MaxSessions: authsession.DefaultMaxSessions,
 	}
@@ -74,7 +63,7 @@ func NewAuthOptions() *AuthOptions {
 
 // Validate reports the invalid auth options.
 func (o *AuthOptions) Validate() []error {
-	errs := make([]error, 0, 7)
+	errs := make([]error, 0, 6)
 	if o == nil || !o.Enabled {
 		return errs
 	}
@@ -118,10 +107,6 @@ func (o *AuthOptions) Validate() []error {
 		errs = append(errs, errors.Errorf(
 			"--auth.session-ttl %v: must be greater than 0", o.SessionTTL))
 	}
-	if o.ElicitWait < 0 {
-		errs = append(errs, errors.Errorf(
-			"--auth.elicit-wait %v: must be greater than or equal to 0", o.ElicitWait))
-	}
 	if o.MaxPending <= 0 {
 		errs = append(errs, errors.Errorf(
 			"--auth.max-pending %d: must be greater than 0", o.MaxPending))
@@ -149,9 +134,6 @@ func (o *AuthOptions) Complete() *CompletedAuthOptions {
 	if o.SessionTTL == 0 {
 		o.SessionTTL = authsession.DefaultSessionTTL
 	}
-	if o.ElicitWait == 0 {
-		o.ElicitWait = DefaultAuthElicitWait
-	}
 	if o.MaxPending == 0 {
 		o.MaxPending = authsession.DefaultMaxPending
 	}
@@ -178,7 +160,6 @@ func (co *CompletedAuthOptions) ToCompletedConfig() *AuthConfig {
 		PathPrefix:    co.PathPrefix,
 		PendingTTL:    co.PendingTTL,
 		SessionTTL:    co.SessionTTL,
-		ElicitWait:    co.ElicitWait,
 		MaxPending:    co.MaxPending,
 		MaxSessions:   co.MaxSessions,
 	}
@@ -200,10 +181,6 @@ type AuthConfig struct {
 
 	// SessionTTL caps the lifetime of a bound session credential.
 	SessionTTL time.Duration
-
-	// ElicitWait is how long a tool call waits for the browser sign-in. A
-	// zero value selects DefaultAuthElicitWait during Complete.
-	ElicitWait time.Duration
 
 	// MaxPending bounds the number of pending authorizations.
 	MaxPending int

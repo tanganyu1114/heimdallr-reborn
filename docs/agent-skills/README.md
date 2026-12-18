@@ -8,7 +8,7 @@
 
 | Skill | 版本 | 入口 | 主题 | 适用场景 |
 |---|---|---|---|---|
-| `heimdallr-mcp-ops` | `0.1.0` | [`heimdallr-mcp-ops/SKILL.md`](heimdallr-mcp-ops/SKILL.md) | hmdr_mcp 通用编排协议、核心概念、能力路由与安全规则 | 通过 MCP 客户端连接 hmdr_mcp 的外部 agent |
+| `heimdallr-mcp-ops` | `0.2.0` | [`heimdallr-mcp-ops/SKILL.md`](heimdallr-mcp-ops/SKILL.md) | hmdr_mcp 通用编排协议、核心概念、能力路由与安全规则 | 通过 MCP 客户端连接 hmdr_mcp 的外部 agent |
 | ↳ reference | — | [`heimdallr-mcp-ops/references/conf-view.md`](heimdallr-mcp-ops/references/conf-view.md) | 配置只读查看（对应 `hmdr_conf`） | 读取原始配置、解析树、上下文文本、include、搜索 |
 | ↳ reference | — | [`heimdallr-mcp-ops/references/conf-struct.md`](heimdallr-mcp-ops/references/conf-struct.md) | 配置结构查看与编辑（对应 `hmdr_conf_struct` 与重载按钮） | 启停、编辑、删除、移动/克隆、新建/覆盖、整份替换、重载 |
 | ↳ reference | — | [`heimdallr-mcp-ops/references/statistics.md`](heimdallr-mcp-ops/references/statistics.md) | 代理统计与连通性检查（对应 `hmdr_statistics`） | 查询代理服务清单、行级连通性检查、导出工作簿 |
@@ -34,10 +34,11 @@
 
 ### 认证
 
-- 凭据随请求携带，优先级：`X-Token` 请求头 > `Authorization: Bearer <token>` > 协议 `_meta["heimdallr/token"]`（仅工具调用路径读取该键）。
-- 凭据不进入工具入参，不写入日志、文档或输出。
-- `auth.enabled` 默认 `false`；开启后无显式凭据的工具调用可能触发 URL elicitation（授权页挂载在 `auth.path-prefix`，默认 `/mcp-auth`，等待 `elicit-wait` 默认 10s 完成浏览器登录），得到的 token 仅绑定当前 `Mcp-Session-Id` 会话（仅内存保存）。
-- `resources/read` 需在请求头携带凭据（不读取 `_meta` 中的 token）；prompt 为静态内容无需凭据。
+- 登录通过 MCP 服务的授权页完成，支持海姆达尔账号密码 + 验证码或个人 API Key / API Secret；登录凭据只在授权页输入，agent 不向用户索要或代填密码、验证码、API Key、API Secret，也不写入工具入参、日志、文档或输出。
+- 登录成功后 API 服务签发的 x-token 仅保存在 MCP 服务端进程内存并绑定当前 `Mcp-Session-Id` 会话，客户端不持有不传递；同一会话的后续调用自动沿用。
+- `auth.enabled` 默认 `false`；开启后授权页挂载在 `auth.path-prefix`（默认 `/mcp-auth`）。无绑定登录的工具调用：协商 MCP 2025-11-25 且声明 `capabilities.elicitation.url` 的客户端会收到官方 JSON-RPC 错误 `-32042`（URL elicitation required，`data.elicitations` 携带 `mode:"url"` 的授权页引导及 `elicitationId`），客户端应引导用户在浏览器打开该链接，使用海姆达尔账号或个人 API Key 登录，登录完成后以同一 `Mcp-Session-Id` 会话重试原工具调用。`notifications/elicitation/complete` 在规范中为可选（MAY），服务端暂不发送，需由客户端或用户手动重试。
+- 其它客户端（未协商 2025-11-25 或未声明 URL elicitation 能力）会收到工具错误帧 `140105`，其 `content` 文本携带一次性授权页链接（有效期 `pending-ttl` 默认 5 分钟）；agent 应把链接展示给用户，待浏览器登录（海姆达尔账号或个人 API Key）完成后重试原调用，不索要或代填任何凭据。
+- `resources/read` 依赖会话已通过授权页登录绑定凭据；prompt 为静态内容无需凭据。
 
 ### 能力开关与默认值
 
@@ -53,7 +54,7 @@
 
 ### 可用资源与 prompt
 
-- 资源（`application/json`，需请求头凭据，无参数分页最多返回前 100 条）：`heimdallr://agents`、`heimdallr://groups`、`heimdallr://hosts`、`heimdallr://web-servers`。
+- 资源（`application/json`，需会话已通过授权页登录绑定凭据，无参数分页最多返回前 100 条）：`heimdallr://agents`、`heimdallr://groups`、`heimdallr://hosts`、`heimdallr://web-servers`。
 - Prompt：`diagnose_proxy_connectivity`（静态诊断指引，无需凭据）。
 
 ## 导入与发现方式

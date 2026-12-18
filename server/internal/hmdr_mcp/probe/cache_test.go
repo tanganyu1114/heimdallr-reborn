@@ -226,7 +226,7 @@ func TestCacheDoesNotRememberAnswersAboutTheCaller(t *testing.T) {
 		failure error
 	}{
 		{name: "an absent credential", failure: code.WrapC(
-			cbErrors.New("no token"), code.ErrAuthTokenMissing, "the request carries no Heimdallr token")},
+			cbErrors.New("no sign-in"), code.ErrAuthTokenMissing, "the request is not signed in to Heimdallr")},
 		{name: "a rejected credential", failure: code.WrapC(
 			cbErrors.New("bad token"), code.ErrAuthTokenInvalid, "the token was rejected")},
 		{name: "an expired credential", failure: code.WrapC(

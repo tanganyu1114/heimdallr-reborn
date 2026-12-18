@@ -1,7 +1,7 @@
 ---
 name: heimdallr-mcp-ops
 description: 面向通过 MCP 客户端连接 Heimdallr（海姆达尔）hmdr_mcp 服务的外部 agent，指导其编排工具完成 nginx 配置查看与编辑、proxy_pass 反向代理服务统计与连通性检查、配置重载及日志查看降级。当用户需要查看或修改海姆达尔的 nginx 配置、定位或排查 proxy_pass、检查代理服务网络连通性、导出代理服务清单或排查代理故障时使用。
-version: 0.1.0
+version: 0.2.0
 ---
 
 # Heimdallr MCP 编排（heimdallr-mcp-ops）
@@ -15,12 +15,13 @@ version: 0.1.0
 - 默认端点：路径 `/mcp`（配置键 `mcp.mcp-path`），端口 `8890`（`insecure.bind-port`）；监听地址由 `insecure.bind-address` 配置（示例部署常为 `127.0.0.1`，仓库 `mcp.yaml.example` 示例为 `0.0.0.0`），实际地址以部署配置为准，勿在文档或回答中写死环境地址。
 - 连接后先 `initialize` 并读取服务端 `instructions`；通过 `tools/list`、`resources/list`、`prompts/list` 确认当前实际启用的能力（能力可被部署配置裁剪）。
 
-### 认证（凭据）
+### 认证（登录与凭据）
 
-- 凭据由调用方随请求携带，按优先级读取：`X-Token` 请求头 > `Authorization: Bearer <token>` > 协议 `_meta["heimdallr/token"]`（仅工具调用路径读取该 meta 键）。
-- 凭据绝不放入工具入参（arguments），也不写入日志、文档或回答；服务端不保存账号口令，也不以自身名义认证。
-- 当部署开启 `auth.enabled` 时，无显式凭据的工具调用可能触发 URL elicitation（授权页挂载在 `auth.path-prefix`，默认 `/mcp-auth`；调用等待 `elicit-wait` 默认 10s 完成浏览器登录）。登录得到的 token 只绑定到当前 `Mcp-Session-Id` 的会话（仅内存保存），后续同一会话的调用自动沿用。
-- `resources/read` 不读取 `_meta` 中的 token，需在请求头携带凭据；缺失时得到协议错误（`140101` 对应语义）。
+- 登录通过 MCP 服务的授权页完成，支持两种方式：海姆达尔账号密码 + 验证码，或个人 API Key / API Secret。登录凭据只在授权页输入，agent 不得向用户索要或代填密码、验证码、API Key、API Secret；凭据不进入工具入参（arguments），不写入日志、文档或回答。服务端不保存账号口令，也不以自身名义认证。
+- 登录成功后，API 服务签发的 x-token 仅保存在 MCP 服务端进程内存中，并绑定到当前 `Mcp-Session-Id` 会话；客户端不持有、也不需要传递该 token，后续同一会话的调用自动沿用。
+- 当部署开启 `auth.enabled` 时，授权页挂载在 `auth.path-prefix`（默认 `/mcp-auth`）。无绑定登录的工具调用：协商 MCP 2025-11-25 且声明 `capabilities.elicitation.url` 的客户端会收到官方 JSON-RPC 错误 `-32042`（URL elicitation required），其 `data.elicitations[]` 为 `mode:"url"` 的授权页引导（含 `url` 与 `elicitationId`）。客户端应按规范引导用户在浏览器打开该链接，使用海姆达尔账号或个人 API Key 登录；登录完成后以同一 `Mcp-Session-Id` 会话重试原工具调用，即可自动沿用已绑定凭据。`notifications/elicitation/complete` 在规范中为可选（MAY），本服务暂不发送，需由客户端或用户手动重试原调用。
+- 其它客户端（未协商 2025-11-25 或未声明 URL elicitation 能力，包括仅声明 form 能力）会收到工具错误帧 `140105`，其 `content` 文本中**携带一次性授权页链接**（`<public-base-url>/mcp-auth/authorize?eid=...`，有效期 `pending-ttl` 默认 5 分钟）。agent 应把该链接原样展示给用户，说明需要在浏览器中登录海姆达尔（可用海姆达尔账号或个人 API Key）；待用户确认完成后重试原工具调用即可（无需重发新请求，pending 链接可复用）。不要向用户索要密码、验证码、API Key 或 API Secret，也不要把链接改写或转发到其它渠道以外的地方。
+- `resources/read` 依赖会话已通过授权页登录并绑定凭据；若会话尚未绑定，会得到协议错误（`140101` 对应语义），应先通过工具调用完成授权页登录后重试。
 - prompt `diagnose_proxy_connectivity` 为静态内容，无需凭据即可获取。
 
 ### 能力开关与裁剪
@@ -93,9 +94,9 @@ version: 0.1.0
 
 | 码 | 含义 | 编排处理 |
 |---|---|---|
-| `140101` / `140102` / `140103` | 缺少 / 无效 / 过期凭据 | 补发或刷新凭据；不要用同一无效凭据重试 |
+| `140101` / `140102` / `140103` | 未登录 / 登录凭据失效 / 登录凭据过期 | 引导用户通过授权页登录（海姆达尔账号或个人 API Key）后重试；不要用同一失效凭据重复调用，也不要向用户索要密码、验证码、API Key 或 API Secret |
 | `140104` | 无操作权限（Casbin） | 告知用户联系管理员授权，不绕过 |
-| `140105` | 需要先完成登录（elicitation） | 按引导完成授权后重试原调用 |
+| `140105` | 需要先完成登录（不支持 `-32042` URL elicitation 的客户端降级路径） | 把错误信息中的授权页链接展示给用户，待用户在浏览器登录（海姆达尔账号或个人 API Key）完成后重试原调用；不索要或代填密码、验证码、API Key 或 API Secret |
 | `140201` | 入参非法 | 读取原因链修正参数后重试 |
 | `140202` | 写操作未确认 | 征得用户同意后携带 `confirm: true` 重新调用 |
 | `140301` | 探测被限流（429） | 按 `retry-after` 等待后重试一次 |
@@ -105,7 +106,7 @@ version: 0.1.0
 ### prompt 与资源
 
 - Prompt `diagnose_proxy_connectivity`：静态诊断指引，无需凭据；按 `get_options` → `get_proxy_service_info` → `connectivity_check` →（失败时）`web_server_config_get` 的顺序区分“上游不可达”与“proxy_pass 配置错误”，不直接改配置。
-- 资源（`application/json`，需请求头凭据；无参数分页，最多返回前 100 条，条数超限时改用对应 list 工具分页）：
+- 资源（`application/json`，需会话已通过授权页登录绑定凭据；无参数分页，最多返回前 100 条，条数超限时改用对应 list 工具分页）：
   - `heimdallr://agents`：agent 清单（分组→主机→agent 上报信息），对应读工具 `agent_info_get`。
   - `heimdallr://groups`：清单中的分组（前 100 条），对应读工具 `group_list` / `group_get`。
   - `heimdallr://hosts`：清单中的主机（前 100 条，永不包含主机 agent token），对应读工具 `host_list` / `host_get`。
@@ -143,7 +144,7 @@ version: 0.1.0
 - **只读优先**：能用读工具回答的问题不改配置；写操作只在用户明确要求时进行。
 - **一次一写**：一次调用只做一个变更；每次写完都重读并确认，再考虑下一步。
 - **不绕过开关**：能力未启用/未暴露时降级说明，不尝试调用 disabled 名称、不伪造结果。
-- **凭据不外泄**：凭据只走请求头或 `_meta["heimdallr/token"]`，不写进 arguments、不输出到回答、日志或文件。
+- **凭据不外泄**：登录凭据（账号密码、验证码、API Key、API Secret）只在授权页输入，不向用户索要或代填，不写进 arguments、不输出到回答、日志或文件；API 服务签发的 x-token 仅存 MCP 服务端内存并绑定当前会话，客户端不持有不传递。
 - **谨慎高危**：`web_server_config_update_config` 全量替换与 `web_server_bin_cmd_exec`（尤其 reload）需明确告知影响并取得用户同意；不擅自修改生产配置。
 - **大响应与落盘**：base64 工作簿等大响应注意上下文占用，按响应 `file-name` 直接落盘后再向用户报告路径。
 - **如实报告**：区分“工具级失败”（`IsError` 错误帧）与“能力未启用/未暴露”（未知工具/不在列表）；失败时给出错误码、原因与建议，不隐瞒。

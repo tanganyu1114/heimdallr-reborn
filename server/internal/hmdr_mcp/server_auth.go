@@ -82,7 +82,6 @@ func newSessionAuth(
 
 	c.ExtraRoutes = append(c.ExtraRoutes, page)
 	txpv1.InstallSessionAuth(c, manager, txpv1.SessionAuthConfig{
-		ElicitWait:   authCC.ElicitWait,
 		AuthorizeURL: page.AuthorizeURL,
 	})
 	return &sessionAuth{manager: manager, page: page}, nil

@@ -27,9 +27,6 @@ func TestNewAuthOptionsDefaults(t *testing.T) {
 	if options.SessionTTL != authsession.DefaultSessionTTL {
 		t.Fatalf("SessionTTL = %v, want %v", options.SessionTTL, authsession.DefaultSessionTTL)
 	}
-	if options.ElicitWait != DefaultAuthElicitWait {
-		t.Fatalf("ElicitWait = %v, want %v", options.ElicitWait, DefaultAuthElicitWait)
-	}
 	if options.MaxPending != authsession.DefaultMaxPending {
 		t.Fatalf("MaxPending = %d, want %d", options.MaxPending, authsession.DefaultMaxPending)
 	}
@@ -48,7 +45,6 @@ func TestAuthOptionsCompleteFillsDefaults(t *testing.T) {
 	if options.PathPrefix != DefaultAuthPathPrefix ||
 		options.PendingTTL != authsession.DefaultPendingTTL ||
 		options.SessionTTL != authsession.DefaultSessionTTL ||
-		options.ElicitWait != DefaultAuthElicitWait ||
 		options.MaxPending != authsession.DefaultMaxPending ||
 		options.MaxSessions != authsession.DefaultMaxSessions {
 		t.Fatalf("Complete() left zero values: %+v", options)
@@ -213,15 +209,6 @@ func TestAuthOptionsValidate(t *testing.T) {
 			wantErrs: 1,
 		},
 		{
-			name: "the elicit wait must not be negative",
-			options: func() *AuthOptions {
-				options := enabled()
-				options.ElicitWait = -time.Second
-				return options
-			}(),
-			wantErrs: 1,
-		},
-		{
 			name: "the max pending must be positive",
 			options: func() *AuthOptions {
 				options := enabled()
@@ -262,35 +249,6 @@ func TestOptionsValidateRejectsAuthPrefixMatchingMCPPath(t *testing.T) {
 	options.Auth.PublicBaseURL = "https://mcp.example.com"
 	options.Auth.PathPrefix = "/mcp"
 	options.MCPServing.MCPPath = "/mcp"
-	if errs := options.Validate(); len(errs) != 1 {
-		t.Fatalf("got %d errors, want 1: %v", len(errs), errs)
-	}
-}
-
-// TestOptionsValidateRejectsElicitWaitBeyondWriteTimeout verifies the elicit
-// wait cannot outlive the HTTP write timeout that bounds the response.
-func TestOptionsValidateRejectsElicitWaitBeyondWriteTimeout(t *testing.T) {
-	options := NewOptions()
-	if errs := options.Validate(); len(errs) != 0 {
-		t.Fatalf("the default options must be valid, got %v", errs)
-	}
-
-	options.Auth.Enabled = true
-	options.Auth.PublicBaseURL = "https://mcp.example.com"
-	options.Auth.ElicitWait = 2 * time.Minute
-	options.GenericServerRunOptions.HTTPWriteTimeout = time.Minute
-	if errs := options.Validate(); len(errs) != 1 {
-		t.Fatalf("got %d errors, want 1: %v", len(errs), errs)
-	}
-
-	options.Auth.ElicitWait = 30 * time.Second
-	if errs := options.Validate(); len(errs) != 0 {
-		t.Fatalf("got %d errors, want 0: %v", len(errs), errs)
-	}
-
-	// A zero elicit wait resolves to the default before the comparison.
-	options.Auth.ElicitWait = 0
-	options.GenericServerRunOptions.HTTPWriteTimeout = 5 * time.Second
 	if errs := options.Validate(); len(errs) != 1 {
 		t.Fatalf("got %d errors, want 1: %v", len(errs), errs)
 	}

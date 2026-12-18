@@ -23,23 +23,23 @@ const (
 	ErrUnknown int = iota + 140001
 )
 
-// Authentication and authorization of the caller credential.
+// Authentication and authorization of the caller sign-in.
 // Code must start with 140101.
 // Service ID: 14, Module ID: 01
 const (
-	// ErrAuthTokenMissing - 401: Send the request with the caller credential in the configured token header.
+	// ErrAuthTokenMissing - 401: Sign in to Heimdallr through the authorization page with an account or a personal API key, then repeat the request.
 	ErrAuthTokenMissing int = iota + 140101
 
-	// ErrAuthTokenInvalid - 401: Obtain a new Heimdallr token for that caller and repeat the request.
+	// ErrAuthTokenInvalid - 401: Sign in again through the authorization page with an account or a personal API key, then repeat the request.
 	ErrAuthTokenInvalid
 
-	// ErrAuthTokenExpired - 401: Refresh the Heimdallr token of the caller and repeat the request.
+	// ErrAuthTokenExpired - 401: Renew the Heimdallr sign-in through the authorization page with an account or a personal API key, then repeat the request.
 	ErrAuthTokenExpired
 
 	// ErrPermissionDenied - 403: Ask the Heimdallr administrator to grant the Casbin policy of that operation to the caller.
 	ErrPermissionDenied
 
-	// ErrAuthRequired - 401: Complete the Heimdallr sign-in through the elicitation URL and repeat the tool call, or send the caller token in the configured token header.
+	// ErrAuthRequired - 401: Complete the Heimdallr sign-in through the authorization page with an account or a personal API key, then repeat the tool call.
 	ErrAuthRequired
 )
 

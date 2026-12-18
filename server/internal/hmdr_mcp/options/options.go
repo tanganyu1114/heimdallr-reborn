@@ -84,7 +84,7 @@ func NewOptions() *Options {
 	servingOptions.SessionIdleTimeoutMinutes = 5
 	servingOptions.ServerName = "heimdallr-mcp"
 	servingOptions.ServerVersion = "0.1.0"
-	servingOptions.Instructions = "Heimdallr nginx configuration and connectivity toolset.\n\n中文：海姆达尔的 nginx 配置与连通性工具集。"
+	servingOptions.Instructions = "Heimdallr nginx configuration and connectivity toolset.\n\nWhen a tool call needs a Heimdallr sign-in: a client that negotiated MCP 2025-11-25 and declared URL elicitation receives JSON-RPC error -32042 (URL elicitation required) carrying a one-time authorization page URL in data.elicitations; open that URL for the user, let the user sign in on the page with a Heimdallr account or a personal API key, then retry the same tool call on the same session (same Mcp-Session-Id). Other clients receive tool error code 140105 whose message carries the authorization page link: show the link to the user, wait for the user to sign in on the page with a Heimdallr account or a personal API key, then retry the same tool call. Never ask the user to paste a password, captcha, API key or any other credential into the chat.\n\n中文：海姆达尔的 nginx 配置与连通性工具集。\n\n工具调用需要先完成海姆达尔登录时：已协商 MCP 2025-11-25 且声明 URL elicitation 能力的客户端会收到 JSON-RPC 错误 -32042（URL elicitation required），其 data.elicitations 携带一次性授权页链接；请让用户在浏览器中打开该链接，在授权页使用海姆达尔账号或个人 API Key 完成登录后，在同一会话（同一 Mcp-Session-Id）重试原工具调用。其它客户端会收到工具错误码 140105，其错误信息携带授权页链接；请把链接展示给用户，待用户在授权页使用海姆达尔账号或个人 API Key 完成登录后重试原工具调用。不要让用户在对话中粘贴密码、验证码、API Key 或其它凭据。"
 
 	insecureOptions := cbgenericoptions.NewInsecureServingOptions[svcv1.Factory, storev1.Factory]()
 	insecureOptions.BindPort = 8890
@@ -105,6 +105,10 @@ func NewOptions() *Options {
 func (o *Options) Complete() error {
 	errs := make([]error, 0, 5)
 	errs = append(errs, o.GenericServerRunOptions.Complete())
+	// The framework URL authentication section is materialized by viper from
+	// the mcp.url-auth.* flag defaults (see dropUnconfiguredURLAuth); drop it
+	// before the serving defaults fill the remaining fields.
+	o.dropUnconfiguredURLAuth()
 	errs = append(errs, o.MCPServing.Complete())
 	errs = append(errs, o.InsecureServing.Complete())
 	// The business sections complete without an error to report: their
@@ -132,6 +136,7 @@ func (o *Options) Complete() error {
 // once at construction.
 func (o *Options) ApplyTo(c *genericserver.MCPServerConfig[txpv1.Factory, epv1.EndpointsFactory, svcv1.Factory, storev1.Factory]) error {
 	errs := make([]error, 0, 3)
+	o.dropUnconfiguredURLAuth()
 	errs = append(errs, o.GenericServerRunOptions.ApplyTo(c))
 	errs = append(errs, o.MCPServing.ApplyTo(c))
 	errs = append(errs, cbgenericoptions.ApplyInsecureServingToMCPConfig(o.InsecureServing, c))
@@ -140,6 +145,46 @@ func (o *Options) ApplyTo(c *genericserver.MCPServerConfig[txpv1.Factory, epv1.E
 	txpv1.Install(c, o.MCPServing.ServerName)
 
 	return code.NewAggregate(errs)
+}
+
+// dropUnconfiguredURLAuth clears the framework URL authentication section when
+// every field of it is still zero.
+//
+// The application frame binds every command-line flag to viper and unmarshals
+// the merged settings back into the options. Viper keeps the defaults of the
+// bound flags in those settings, so the mcp.url-auth.* flags of the generic
+// serving options materialize the nested section even when neither the file
+// nor the command line configures it. A non-nil URLAuth section makes the
+// framework build its URL authentication coordinator, which requires provider
+// hooks this service does not install, and the startup fails. Dropping the
+// all-zero section keeps the feature off, which is the documented behavior of
+// the option.
+func (o *Options) dropUnconfiguredURLAuth() {
+	if o == nil || o.MCPServing == nil || o.MCPServing.URLAuth == nil {
+		return
+	}
+	if urlAuthConfigured(o.MCPServing.URLAuth) {
+		return
+	}
+	o.MCPServing.URLAuth = nil
+}
+
+// urlAuthConfigured reports whether the framework URL authentication section
+// carries at least one configured value. The all-zero section viper
+// materializes from the flag defaults is therefore not treated as a configured
+// one.
+func urlAuthConfigured(section *cbgenericoptions.MCPURLAuthOptions) bool {
+	if section == nil {
+		return false
+	}
+
+	return section.Mode != "" ||
+		section.PublicBaseURL != "" ||
+		section.CallbackPath != "" ||
+		section.WaitTimeout != 0 ||
+		section.PollInterval != 0 ||
+		section.StateTTL != 0 ||
+		section.MaxAttempts != 0
 }
 
 // Strings renders the options as JSON. It is meant for the startup log line

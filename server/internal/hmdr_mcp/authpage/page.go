@@ -1,11 +1,15 @@
 // Package authpage serves the browser sign-in page of the Heimdallr MCP
 // service and proxies the public login endpoints of the Heimdallr API server.
 //
-// The package never sees a clear text credential: the browser encrypts the
-// login payload locally with the RSA public key handed out by the API server
-// and only posts the ciphertext through the proxy. The x-token the API server
-// answers with is intercepted here, bound to the pending MCP session and
-// stripped from the browser response before it is written back.
+// The page offers two sign-in channels: a Heimdallr account with password and
+// captcha, and a personal API key with its secret. For both channels the
+// browser encrypts the login payload locally with the RSA public key handed
+// out by the API server and only posts the ciphertext through the proxy; the
+// API key identifier of the challenge step is the session identifier the API
+// server looks the personal key up by, so it is the only field forwarded in
+// clear text and never the secret. The x-token the API server answers with is
+// intercepted here, bound to the pending MCP session and stripped from the
+// browser response before it is written back.
 //
 // TODO(security): the page is served over plain HTTP for local development
 // only. TLS enforcement (TLS termination on the MCP entry, HSTS and an https
@@ -143,6 +147,8 @@ func (h *Handler) Register(router *gin.Engine) error {
 	group.POST("/api/captcha", h.handleCaptcha)
 	group.POST("/api/public-key", h.handlePublicKey)
 	group.POST("/api/login", h.handleLogin)
+	group.POST("/api/sdk-challenge", h.handleSDKChallenge)
+	group.POST("/api/sdk-login", h.handleSDKLogin)
 	return nil
 }
 

@@ -87,10 +87,9 @@ func Require(ctx context.Context) (string, error) {
 	value, ok := FromContext(ctx)
 	if !ok {
 		return "", code.WrapC(
-			errors.Errorf("the request carries no Heimdallr token; send it in the %s header, as a bearer token or in the %q meta key",
-				HeaderName, MetaKey),
+			errors.Errorf("the request is not signed in to Heimdallr; sign in through the authorization page with an account or a personal API key and repeat the call"),
 			code.ErrAuthTokenMissing,
-			"the request carries no Heimdallr caller credential")
+			"the request carries no Heimdallr sign-in")
 	}
 	return value, nil
 }

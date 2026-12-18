@@ -27,6 +27,20 @@
   h1 { margin: 0 0 8px; font-size: 20px; font-weight: 600; }
   .hint { margin: 0 0 18px; font-size: 13px; line-height: 1.5; color: #52606d; }
   form { display: flex; flex-direction: column; gap: 14px; }
+  .hidden { display: none; }
+  .tabs { display: flex; gap: 8px; margin: 0 0 14px; }
+  .tab {
+    flex: 1;
+    margin-top: 0;
+    height: 34px;
+    font-size: 14px;
+    border: 0;
+    border-radius: 6px;
+    background: #e4e7eb;
+    color: #334e68;
+    cursor: pointer;
+  }
+  .tab.active { background: #2f6fed; color: #ffffff; }
   label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #334e68; }
   input {
     width: 100%;
@@ -70,7 +84,11 @@
 <body>
 <main class="card">
   <h1>Heimdallr 授权登录</h1>
-  <p class="hint">登录成功后，请返回 MCP 对话继续操作。账号凭据仅在浏览器内加密，不会以明文经过 MCP 服务。</p>
+  <p class="hint">登录成功后，请返回 MCP 对话继续操作。可使用海姆达尔账号密码，或个人 API Key / API Secret 登录；登录凭据只在本页输入，不会保存在浏览器或 MCP 服务中。</p>
+  <div class="tabs" role="tablist">
+    <button id="tab-account" class="tab active" type="button" role="tab" aria-selected="true">账号登录</button>
+    <button id="tab-apikey" class="tab" type="button" role="tab" aria-selected="false">API Key 登录</button>
+  </div>
   <form id="login-form" autocomplete="off">
     <label>用户名
       <input id="username" name="username" type="text" required>
@@ -86,6 +104,15 @@
     </label>
     <button id="submit-button" type="submit">登 录</button>
   </form>
+  <form id="apikey-form" class="hidden" autocomplete="off">
+    <label>API Key
+      <input id="api-key" name="api-key" type="text" required>
+    </label>
+    <label>API Secret
+      <input id="api-secret" name="api-secret" type="password" required>
+    </label>
+    <button id="apikey-submit-button" type="submit">登 录</button>
+  </form>
   <p id="message" class="message" role="alert"></p>
 </main>
 <script src="assets/jsencrypt.min.js"></script>
@@ -95,11 +122,17 @@
 
   var eid = new URLSearchParams(window.location.search).get('eid') || '';
   var form = document.getElementById('login-form');
+  var apikeyForm = document.getElementById('apikey-form');
   var usernameInput = document.getElementById('username');
   var passwordInput = document.getElementById('password');
   var captchaInput = document.getElementById('captcha');
   var captchaImage = document.getElementById('captcha-image');
   var submitButton = document.getElementById('submit-button');
+  var apiKeyInput = document.getElementById('api-key');
+  var apiSecretInput = document.getElementById('api-secret');
+  var apiKeySubmitButton = document.getElementById('apikey-submit-button');
+  var tabAccount = document.getElementById('tab-account');
+  var tabAPIKey = document.getElementById('tab-apikey');
   var messageElement = document.getElementById('message');
 
   var state = {
@@ -118,7 +151,7 @@
     messageElement.className = 'message' + (kind ? ' ' + kind : '');
   }
 
-  // postJSON sends the encrypted payload to the MCP proxy; no cookie is sent.
+  // postJSON sends the payload to the MCP proxy; no cookie is sent.
   function postJSON(path, payload) {
     return fetch(endpoint(path), {
       method: 'POST',
@@ -137,6 +170,15 @@
         return data || {};
       });
     });
+  }
+
+  function encryptPayload(payload) {
+    if (!state.publicKey || !state.challenge || typeof window.JSEncrypt !== 'function') {
+      return null;
+    }
+    var encryptor = new window.JSEncrypt();
+    encryptor.setPublicKey(state.publicKey);
+    return encryptor.encrypt(JSON.stringify(payload)) || null;
   }
 
   function fetchPublicKey() {
@@ -169,35 +211,72 @@
   }
 
   function encryptLoginData() {
-    if (!state.publicKey || !state.challenge || typeof window.JSEncrypt !== 'function') {
-      return null;
-    }
-    var encryptor = new window.JSEncrypt();
-    encryptor.setPublicKey(state.publicKey);
-    var payload = {
+    var encrypted = encryptPayload({
       username: usernameInput.value.trim(),
       password: passwordInput.value,
       captcha: captchaInput.value.trim(),
       captchaId: state.captchaId,
       challenge: state.challenge
-    };
-    var encrypted = encryptor.encrypt(JSON.stringify(payload));
+    });
     // Wipe the clear text fields as soon as the ciphertext exists.
     passwordInput.value = '';
     captchaInput.value = '';
-    return encrypted || null;
+    return encrypted;
+  }
+
+  function fetchAPIKeyChallenge(apiKey) {
+    return postJSON('api/sdk-challenge', { apiKey: apiKey }).then(function (data) {
+      if (data.code !== 0 || !data.data) {
+        throw new Error(data.msg || '获取挑战码失败');
+      }
+      state.publicKey = data.data.publicKey || '';
+      state.challenge = data.data.challenge || '';
+    }, function () {
+      throw new Error('获取挑战码失败，请稍后重试');
+    });
+  }
+
+  function encryptAPIKeyData(apiKey) {
+    var encrypted = encryptPayload({
+      apiKey: apiKey,
+      apiSecret: apiSecretInput.value,
+      challenge: state.challenge
+    });
+    // Wipe the secret as soon as the ciphertext exists.
+    apiSecretInput.value = '';
+    return encrypted;
+  }
+
+  function selectChannel(channel) {
+    var account = channel !== 'apikey';
+    form.classList.toggle('hidden', !account);
+    apikeyForm.classList.toggle('hidden', account);
+    tabAccount.classList.toggle('active', account);
+    tabAPIKey.classList.toggle('active', !account);
+    tabAccount.setAttribute('aria-selected', account ? 'true' : 'false');
+    tabAPIKey.setAttribute('aria-selected', account ? 'false' : 'true');
+    setMessage('', '');
+  }
+
+  function setButtonsDisabled(disabled) {
+    submitButton.disabled = disabled;
+    apiKeySubmitButton.disabled = disabled;
+    tabAccount.disabled = disabled;
+    tabAPIKey.disabled = disabled;
   }
 
   function setSubmitting(submitting) {
     state.submitting = submitting;
-    submitButton.disabled = submitting;
+    setButtonsDisabled(submitting);
   }
 
   function lockForm() {
     usernameInput.disabled = true;
     passwordInput.disabled = true;
     captchaInput.disabled = true;
-    submitButton.disabled = true;
+    apiKeyInput.disabled = true;
+    apiSecretInput.disabled = true;
+    setButtonsDisabled(true);
   }
 
   form.addEventListener('submit', function (event) {
@@ -237,6 +316,53 @@
     });
   });
 
+  apikeyForm.addEventListener('submit', function (event) {
+    event.preventDefault();
+    if (state.submitting) {
+      return;
+    }
+    var apiKey = apiKeyInput.value.trim();
+    if (!apiKey || !apiSecretInput.value) {
+      setMessage('请完整填写 API Key 和 API Secret', 'error');
+      return;
+    }
+    setMessage('', '');
+    setSubmitting(true);
+    fetchAPIKeyChallenge(apiKey).then(function () {
+      var encrypted = encryptAPIKeyData(apiKey);
+      if (!encrypted) {
+        throw new Error('加密初始化失败，请刷新页面重试');
+      }
+      return postJSON('api/sdk-login', { encrypted_data: encrypted }).then(function (data) {
+        if (data.code === 0) {
+          lockForm();
+          setMessage('认证完成，请返回对话继续操作', 'success');
+          return;
+        }
+        throw new Error(data.msg || '登录失败');
+      }, function () {
+        throw new Error('登录请求失败，请稍后重试');
+      });
+    }).catch(function (error) {
+      setMessage(error && error.message ? error.message : '登录请求失败，请稍后重试', 'error');
+      setSubmitting(false);
+      apiKeyInput.value = apiKey;
+      apiSecretInput.value = '';
+    });
+  });
+
+  tabAccount.addEventListener('click', function () {
+    if (!state.submitting) {
+      selectChannel('account');
+    }
+  });
+
+  tabAPIKey.addEventListener('click', function () {
+    if (!state.submitting) {
+      selectChannel('apikey');
+    }
+  });
+
   captchaImage.addEventListener('click', function () {
     if (!state.submitting) {
       refreshCaptcha();
@@ -246,6 +372,9 @@
   if (!eid) {
     setMessage('授权链接无效或已过期，请在对话中重新发起认证', 'error');
     submitButton.disabled = true;
+    apiKeySubmitButton.disabled = true;
+    tabAccount.disabled = true;
+    tabAPIKey.disabled = true;
   } else {
     refreshCaptcha();
   }

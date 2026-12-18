@@ -264,5 +264,5 @@ context-pos["context-pos-path"] -> context_pos_path
 - **协议解读**：`proxy-protocol` 为 `TCP/UDP` 时同时解读 TCP 与 UDP 状态；`0` 表示未知而非不可达。
 - **缓存新鲜度**：`cached=true`/`stale=true` 必须在回答中说明；`checked-at` 是实际探测时间，不是当前时间。
 - **不写死环境信息**：示例地址、`checked-at`、导出时间戳均为占位示意；实际部署以调用结果为准。
-- **不泄露凭据**：认证信息只通过请求头或 MCP `_meta` 传递，不进入工具入参、输出或文档。
+- **不泄露凭据**：登录凭据（账号密码、验证码、API Key、API Secret）只在授权页输入；API 服务签发的 x-token 仅保存在 MCP 服务端进程内存并绑定当前会话，客户端不持有不传递；凭据不进入工具入参、输出或文档。
 - **不修改配置**：统计与检查只读；若需要修复 proxy_pass，先向用户报告结果并走 [conf-struct](conf-struct.md) 的写流程（需确认、指纹与重读）。
