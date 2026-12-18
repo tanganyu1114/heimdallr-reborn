@@ -79,12 +79,36 @@
   .message { min-height: 20px; margin: 14px 0 0; font-size: 13px; line-height: 1.5; word-break: break-word; }
   .message.success { color: #1a7f37; }
   .message.error { color: #c62828; }
+  body.embed {
+    min-height: 0;
+    display: block;
+    padding: 0;
+    background: transparent;
+    overflow-x: hidden;
+  }
+  body.embed .card {
+    width: 100%;
+    max-width: 420px;
+    margin: 0 auto;
+    padding: 24px 24px 20px;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  body.embed.no-chrome h1,
+  body.embed.no-chrome .hint,
+  body.embed.no-chrome .page-footer { display: none; }
+  @media (max-width: 480px) {
+    body.embed .card { padding: 16px; }
+  }
 </style>
 </head>
-<body>
+<body {{if .Embedded}}class="embed{{if .NoChrome}} no-chrome{{end}}" {{end}}data-hmdr-embed="{{if .Embedded}}1{{else}}0{{end}}" data-hmdr-chrome="{{if .NoChrome}}0{{else}}1{{end}}" data-hmdr-autosize="{{if .AutoSize}}1{{else}}0{{end}}" data-hmdr-parent-origin="{{.ParentOrigin}}" data-hmdr-fatal-code="{{.FatalCode}}" data-hmdr-fatal-message="{{.FatalMessage}}">
 <main class="card">
   <h1>Heimdallr 授权登录</h1>
   <p class="hint">登录成功后，请返回 MCP 对话继续操作。可使用海姆达尔账号密码，或个人 API Key / API Secret 登录；登录凭据只在本页输入，不会保存在浏览器或 MCP 服务中。</p>
+  {{if .Fatal}}
+  <p id="message" class="message error" role="alert">{{.FatalMessage}}</p>
+  {{else}}
   <div class="tabs" role="tablist">
     <button id="tab-account" class="tab active" type="button" role="tab" aria-selected="true">账号登录</button>
     <button id="tab-apikey" class="tab" type="button" role="tab" aria-selected="false">API Key 登录</button>
@@ -114,6 +138,7 @@
     <button id="apikey-submit-button" type="submit">登 录</button>
   </form>
   <p id="message" class="message" role="alert"></p>
+  {{end}}
 </main>
 <script src="assets/jsencrypt.min.js"></script>
 <script>
@@ -121,6 +146,160 @@
   'use strict';
 
   var eid = new URLSearchParams(window.location.search).get('eid') || '';
+  var bodyElement = document.body;
+  var embedded = bodyElement.getAttribute('data-hmdr-embed') === '1';
+  var chromeEnabled = bodyElement.getAttribute('data-hmdr-chrome') !== '0';
+  var autoSizeEnabled = bodyElement.getAttribute('data-hmdr-autosize') === '1';
+  var parentOrigin = bodyElement.getAttribute('data-hmdr-parent-origin') || '';
+  var fatalCode = parseInt(bodyElement.getAttribute('data-hmdr-fatal-code') || '0', 10) || 0;
+  var fatalMessage = bodyElement.getAttribute('data-hmdr-fatal-message') || '';
+
+  var BRIDGE_SOURCE = 'heimdallr-mcp-auth';
+  var BRIDGE_HOST_SOURCE = 'heimdallr-mcp-auth-host';
+  var BRIDGE_VERSION = 1;
+
+  var readySent = false;
+  var cancelled = false;
+  var cancelAcknowledged = false;
+  var resizeFrame = 0;
+  var lastReportedHeight = -1;
+
+  function postToHost(type, payload) {
+    if (!embedded || !parentOrigin) {
+      return;
+    }
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage({
+        source: BRIDGE_SOURCE,
+        version: BRIDGE_VERSION,
+        type: type,
+        eid: eid,
+        payload: payload || {}
+      }, parentOrigin);
+    }
+  }
+
+  function sendReadyOnce() {
+    if (readySent || !embedded) {
+      return;
+    }
+    readySent = true;
+    postToHost('ready', {
+      embedded: true,
+      chrome: chromeEnabled,
+      autoSize: autoSizeEnabled
+    });
+  }
+
+  function measureHeight() {
+    var card = document.querySelector('.card');
+    var height = 0;
+    if (card) {
+      var rect = card.getBoundingClientRect();
+      height = Math.max(rect.height, card.scrollHeight);
+    } else if (bodyElement) {
+      height = bodyElement.scrollHeight;
+    }
+    return Math.ceil(height);
+  }
+
+  function reportResize() {
+    if (!embedded || !autoSizeEnabled || cancelled || resizeFrame) {
+      return;
+    }
+    var schedule = window.requestAnimationFrame || function (callback) {
+      return window.setTimeout(callback, 16);
+    };
+    resizeFrame = schedule(function () {
+      resizeFrame = 0;
+      var height = measureHeight();
+      if (height === lastReportedHeight) {
+        return;
+      }
+      lastReportedHeight = height;
+      postToHost('resize', { height: height });
+    });
+  }
+
+  function clearSensitiveInputs() {
+    ['password', 'captcha', 'api-secret'].forEach(function (id) {
+      var input = document.getElementById(id);
+      if (input) {
+        input.value = '';
+      }
+    });
+  }
+
+  function stopInteractions() {
+    ['username', 'password', 'captcha', 'api-key', 'api-secret'].forEach(function (id) {
+      var input = document.getElementById(id);
+      if (input) {
+        input.disabled = true;
+      }
+    });
+    ['submit-button', 'apikey-submit-button', 'tab-account', 'tab-apikey'].forEach(function (id) {
+      var button = document.getElementById(id);
+      if (button) {
+        button.disabled = true;
+      }
+    });
+  }
+
+  if (embedded && autoSizeEnabled) {
+    if (typeof window.ResizeObserver === 'function') {
+      var resizeObserver = new window.ResizeObserver(function () {
+        reportResize();
+      });
+      var cardElement = document.querySelector('.card');
+      if (cardElement) {
+        resizeObserver.observe(cardElement);
+      }
+      resizeObserver.observe(bodyElement);
+    }
+  }
+
+  if (embedded && parentOrigin) {
+    window.addEventListener('message', function (event) {
+      if (event.source !== window.parent || event.origin !== parentOrigin) {
+        return;
+      }
+      var data = event.data;
+      if (!data || typeof data !== 'object') {
+        return;
+      }
+      if (data.source !== BRIDGE_HOST_SOURCE || data.version !== BRIDGE_VERSION || data.type !== 'cancel') {
+        return;
+      }
+      if (typeof data.eid !== 'string' || data.eid !== eid) {
+        return;
+      }
+      cancelled = true;
+      clearSensitiveInputs();
+      stopInteractions();
+      if (!cancelAcknowledged) {
+        cancelAcknowledged = true;
+        postToHost('cancelled', { reason: 'host-request' });
+      }
+    });
+  }
+
+  if (embedded) {
+    sendReadyOnce();
+  }
+
+  if (fatalCode) {
+    if (embedded) {
+      postToHost('error', {
+        code: fatalCode,
+        message: fatalMessage || '授权链接无效或已过期，请在对话中重新发起认证',
+        stage: 'authorize',
+        retryable: false
+      });
+      reportResize();
+    }
+    return;
+  }
+
   var form = document.getElementById('login-form');
   var apikeyForm = document.getElementById('apikey-form');
   var usernameInput = document.getElementById('username');
@@ -139,8 +318,43 @@
     captchaId: '',
     publicKey: '',
     challenge: '',
-    submitting: false
+    submitting: false,
+    ready: false,
+    succeeded: false
   };
+  var lastLifecycleState = '';
+
+  function setLifecycleState(nextState) {
+    if (!embedded || cancelled || lastLifecycleState === nextState) {
+      return;
+    }
+    lastLifecycleState = nextState;
+    postToHost('state', { state: nextState });
+  }
+
+  function reportFormError(stage, code, message, retryable) {
+    if (!embedded || cancelled) {
+      return;
+    }
+    postToHost('error', {
+      code: typeof code === 'number' && code > 0 ? code : 0,
+      message: message || '请求失败',
+      stage: stage,
+      retryable: retryable !== false
+    });
+  }
+
+  function reportSuccess(channel, data) {
+    if (!embedded || state.succeeded || cancelled) {
+      return;
+    }
+    state.succeeded = true;
+    postToHost('success', {
+      userName: data && typeof data.userName === 'string' ? data.userName : '',
+      expiresAt: data && typeof data.expiresAt === 'number' ? data.expiresAt : 0,
+      channel: channel
+    });
+  }
 
   function endpoint(path) {
     return path + '?eid=' + encodeURIComponent(eid);
@@ -149,6 +363,7 @@
   function setMessage(text, kind) {
     messageElement.textContent = text || '';
     messageElement.className = 'message' + (kind ? ' ' + kind : '');
+    reportResize();
   }
 
   // postJSON sends the payload to the MCP proxy; no cookie is sent.
@@ -184,10 +399,17 @@
   function fetchPublicKey() {
     return postJSON('api/public-key', { captchaId: state.captchaId }).then(function (data) {
       if (data.code !== 0 || !data.data) {
-        throw new Error(data.msg || '获取公钥失败');
+        var keyError = new Error(data.msg || '获取公钥失败');
+        keyError.code = data.code;
+        keyError.stage = 'public-key';
+        throw keyError;
       }
       state.publicKey = data.data.publicKey || '';
       state.challenge = data.data.challenge || '';
+    }, function () {
+      var networkError = new Error('获取公钥失败，请稍后重试');
+      networkError.stage = 'public-key';
+      throw networkError;
     });
   }
 
@@ -198,7 +420,10 @@
     captchaImage.removeAttribute('src');
     return postJSON('api/captcha', {}).then(function (data) {
       if (data.code !== 0 || !data.data) {
-        throw new Error(data.msg || '获取验证码失败');
+        var captchaError = new Error(data.msg || '获取验证码失败');
+        captchaError.code = data.code;
+        captchaError.stage = 'captcha';
+        throw captchaError;
       }
       state.captchaId = data.data.captchaId || '';
       if (data.data.picPath) {
@@ -206,7 +431,14 @@
       }
       return fetchPublicKey();
     }).catch(function (error) {
-      setMessage(error && error.message ? error.message : '获取验证码失败', 'error');
+      var message = error && error.message ? error.message : '获取验证码失败';
+      setMessage(message, 'error');
+      reportFormError(
+        error && error.stage ? error.stage : 'captcha',
+        error && typeof error.code === 'number' ? error.code : 0,
+        message,
+        true
+      );
     });
   }
 
@@ -227,12 +459,17 @@
   function fetchAPIKeyChallenge(apiKey) {
     return postJSON('api/sdk-challenge', { apiKey: apiKey }).then(function (data) {
       if (data.code !== 0 || !data.data) {
-        throw new Error(data.msg || '获取挑战码失败');
+        var challengeError = new Error(data.msg || '获取挑战码失败');
+        challengeError.code = data.code;
+        challengeError.stage = 'sdk-challenge';
+        throw challengeError;
       }
       state.publicKey = data.data.publicKey || '';
       state.challenge = data.data.challenge || '';
     }, function () {
-      throw new Error('获取挑战码失败，请稍后重试');
+      var networkError = new Error('获取挑战码失败，请稍后重试');
+      networkError.stage = 'sdk-challenge';
+      throw networkError;
     });
   }
 
@@ -268,6 +505,13 @@
   function setSubmitting(submitting) {
     state.submitting = submitting;
     setButtonsDisabled(submitting);
+    if (embedded) {
+      if (submitting) {
+        setLifecycleState('submitting');
+      } else if (state.ready) {
+        setLifecycleState('ready');
+      }
+    }
   }
 
   function lockForm() {
@@ -281,7 +525,7 @@
 
   form.addEventListener('submit', function (event) {
     event.preventDefault();
-    if (state.submitting) {
+    if (state.submitting || cancelled) {
       return;
     }
     var username = usernameInput.value.trim();
@@ -295,6 +539,7 @@
     var encrypted = encryptLoginData();
     if (!encrypted) {
       setMessage('加密初始化失败，请刷新页面重试', 'error');
+      reportFormError('login', 0, '加密初始化失败，请刷新页面重试', true);
       refreshCaptcha();
       return;
     }
@@ -303,14 +548,18 @@
       if (data.code === 0) {
         lockForm();
         setMessage('认证完成，请返回对话继续操作', 'success');
+        reportSuccess('account', data.data);
         return;
       }
-      setMessage(data.msg || '登录失败', 'error');
+      var message = data.msg || '登录失败';
+      setMessage(message, 'error');
+      reportFormError('login', data.code, message, true);
       setSubmitting(false);
       usernameInput.value = username;
       return refreshCaptcha();
     }).catch(function () {
       setMessage('登录请求失败，请稍后重试', 'error');
+      reportFormError('login', 0, '登录请求失败，请稍后重试', true);
       setSubmitting(false);
       return refreshCaptcha();
     });
@@ -318,7 +567,7 @@
 
   apikeyForm.addEventListener('submit', function (event) {
     event.preventDefault();
-    if (state.submitting) {
+    if (state.submitting || cancelled) {
       return;
     }
     var apiKey = apiKeyInput.value.trim();
@@ -337,36 +586,53 @@
         if (data.code === 0) {
           lockForm();
           setMessage('认证完成，请返回对话继续操作', 'success');
+          reportSuccess('apikey', data.data);
           return;
         }
-        throw new Error(data.msg || '登录失败');
+        var loginError = new Error(data.msg || '登录失败');
+        loginError.code = data.code;
+        loginError.stage = 'sdk-login';
+        throw loginError;
       }, function () {
-        throw new Error('登录请求失败，请稍后重试');
+        var networkError = new Error('登录请求失败，请稍后重试');
+        networkError.stage = 'sdk-login';
+        throw networkError;
       });
     }).catch(function (error) {
-      setMessage(error && error.message ? error.message : '登录请求失败，请稍后重试', 'error');
+      var message = error && error.message ? error.message : '登录请求失败，请稍后重试';
+      setMessage(message, 'error');
       setSubmitting(false);
+      reportFormError(
+        error && error.stage ? error.stage : 'sdk-login',
+        error && typeof error.code === 'number' ? error.code : 0,
+        message,
+        true
+      );
       apiKeyInput.value = apiKey;
       apiSecretInput.value = '';
     });
   });
 
   tabAccount.addEventListener('click', function () {
-    if (!state.submitting) {
+    if (!state.submitting && !cancelled) {
       selectChannel('account');
     }
   });
 
   tabAPIKey.addEventListener('click', function () {
-    if (!state.submitting) {
+    if (!state.submitting && !cancelled) {
       selectChannel('apikey');
     }
   });
 
   captchaImage.addEventListener('click', function () {
-    if (!state.submitting) {
+    if (!state.submitting && !cancelled) {
       refreshCaptcha();
     }
+  });
+
+  captchaImage.addEventListener('load', function () {
+    reportResize();
   });
 
   if (!eid) {
@@ -376,7 +642,16 @@
     tabAccount.disabled = true;
     tabAPIKey.disabled = true;
   } else {
-    refreshCaptcha();
+    if (embedded) {
+      setLifecycleState('loading');
+    }
+    refreshCaptcha().then(function () {
+      state.ready = true;
+      if (embedded && !state.submitting && !state.succeeded) {
+        setLifecycleState('ready');
+        reportResize();
+      }
+    });
   }
 })();
 </script>

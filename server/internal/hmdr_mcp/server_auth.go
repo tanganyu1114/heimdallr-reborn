@@ -73,7 +73,11 @@ func newSessionAuth(
 		APIBaseURL:    clientCC.BaseURL,
 		PublicBaseURL: authCC.PublicBaseURL,
 		PathPrefix:    authCC.PathPrefix,
-		HTTPClient:    proxyClient,
+		Embed: authpage.EmbedConfig{
+			Enabled:        authCC.Embed.Enabled,
+			AllowedOrigins: authCC.Embed.AllowedOrigins,
+		},
+		HTTPClient: proxyClient,
 	})
 	if err != nil {
 		proxyClient.CloseIdleConnections()

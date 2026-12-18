@@ -14,17 +14,19 @@
 // TODO(security): the page is served over plain HTTP for local development
 // only. TLS enforcement (TLS termination on the MCP entry, HSTS and an https
 // requirement on auth.public-base-url), anti-phishing hardening (domain
-// allowlist and service identity presentation), CSP, X-Frame-Options and
-// frame-ancestors, Referrer-Policy, Permissions-Policy, CSRF protection bound
-// to the browser authorization transaction, cookie SameSite handling and rate
-// limiting of the authorize and proxy routes are deliberately left for a
-// follow-up change.
+// allowlist and service identity presentation), the full CSP beyond the
+// frame-ancestors directive of /authorize, Referrer-Policy,
+// Permissions-Policy, CSRF protection bound to the browser authorization
+// transaction, cookie SameSite handling and rate limiting of the authorize and
+// proxy routes are deliberately left for a follow-up change.
 package authpage
 
 import (
+	"bytes"
 	_ "embed"
 	"errors"
 	"fmt"
+	"html/template"
 	"net/http"
 	"net/url"
 	"strings"
@@ -70,6 +72,11 @@ type Config struct {
 	// under. Empty selects DefaultPathPrefix.
 	PathPrefix string
 
+	// Embed configures the optional cross-origin iframe embedding of the
+	// authorization page. The zero value keeps the page standalone and
+	// rejects every embed=1 request.
+	Embed EmbedConfig
+
 	// HTTPClient forwards the login proxy calls. Nil falls back to a private
 	// default client owned by the handler.
 	HTTPClient *http.Client
@@ -77,11 +84,13 @@ type Config struct {
 
 // Handler serves the authorization page and the browser facing login proxy.
 type Handler struct {
-	manager       *authsession.Manager
-	apiBaseURL    string
-	publicBaseURL string
-	pathPrefix    string
-	httpClient    *http.Client
+	manager           *authsession.Manager
+	apiBaseURL        string
+	publicBaseURL     string
+	pathPrefix        string
+	httpClient        *http.Client
+	embed             embedConfig
+	authorizeTemplate *template.Template
 }
 
 // Compile-time check that Handler satisfies the extra route contract of the
@@ -108,6 +117,14 @@ func New(manager *authsession.Manager, cfg Config) (*Handler, error) {
 	if err := validatePathPrefix(pathPrefix); err != nil {
 		return nil, fmt.Errorf("authpage: invalid path prefix: %w", err)
 	}
+	embedCfg, err := normalizeEmbedConfig(cfg.Embed)
+	if err != nil {
+		return nil, fmt.Errorf("authpage: invalid embed configuration: %w", err)
+	}
+	authorizeTemplate, err := template.New("authorize").Parse(string(authorizePageHTML))
+	if err != nil {
+		return nil, fmt.Errorf("authpage: parse authorization page template: %w", err)
+	}
 	httpClient := cfg.HTTPClient
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: defaultProxyTimeout}
@@ -124,11 +141,13 @@ func New(manager *authsession.Manager, cfg Config) (*Handler, error) {
 		return http.ErrUseLastResponse
 	}
 	return &Handler{
-		manager:       manager,
-		apiBaseURL:    apiBaseURL,
-		publicBaseURL: publicBaseURL,
-		pathPrefix:    pathPrefix,
-		httpClient:    &proxyClient,
+		manager:           manager,
+		apiBaseURL:        apiBaseURL,
+		publicBaseURL:     publicBaseURL,
+		pathPrefix:        pathPrefix,
+		httpClient:        &proxyClient,
+		embed:             embedCfg,
+		authorizeTemplate: authorizeTemplate,
 	}, nil
 }
 
@@ -171,16 +190,53 @@ func (h *Handler) Close() {
 // handleAuthorize serves the authorization page when the elicitation id is
 // still pending and unexpired.
 //
+// Requests without the embed=1 marker keep the standalone behavior and answer
+// the original JSON 410 when the link is invalid or expired. Embedded requests
+// (embed=1 with an allowed parentOrigin) render the same page template in its
+// embedded layout, or an embedded fatal error page for an invalid or expired
+// link, and are restricted by the Content-Security-Policy frame-ancestors
+// allowlist.
+//
 // TODO(security): add the anti-phishing presentation (service identity and
-// allowed origin), CSP, X-Frame-Options/frame-ancestors and Referrer-Policy
-// headers here once the security hardening lands.
+// allowed origin), the remaining CSP directives and Referrer-Policy headers
+// here once the security hardening lands.
 func (h *Handler) handleAuthorize(c *gin.Context) {
 	setNoStore(c)
-	if _, ok := h.manager.Pending(c.Query("eid")); !ok {
-		writeJSONError(c, http.StatusGone, "the authorization link is invalid or expired")
+	request := parseEmbedRequest(c.Request.URL.Query())
+	if !request.embedded {
+		setFrameAncestors(c, frameAncestorsNone)
+		if _, ok := h.manager.Pending(c.Query("eid")); !ok {
+			writeJSONError(c, http.StatusGone, "the authorization link is invalid or expired")
+			return
+		}
+		h.renderAuthorizePage(c, http.StatusOK, authorizePageViewModel{})
 		return
 	}
-	c.Data(http.StatusOK, "text/html; charset=utf-8", authorizePageHTML)
+
+	parentOrigin, ok := h.embed.resolveOrigin(request.parentOrigin)
+	if !ok {
+		setFrameAncestors(c, frameAncestorsNone)
+		writeJSONError(c, http.StatusForbidden, embedForbiddenMessage)
+		return
+	}
+	setFrameAncestors(c, h.embed.frameAncestors)
+	if _, ok := h.manager.Pending(c.Query("eid")); !ok {
+		h.renderAuthorizePage(c, http.StatusGone,
+			fatalEmbeddedAuthorizePageView(request, parentOrigin, http.StatusGone, embedFatalAuthorizeMessage))
+		return
+	}
+	h.renderAuthorizePage(c, http.StatusOK, embeddedAuthorizePageView(request, parentOrigin))
+}
+
+// renderAuthorizePage renders the authorization page template with the given
+// view model and status code.
+func (h *Handler) renderAuthorizePage(c *gin.Context, status int, view authorizePageViewModel) {
+	var rendered bytes.Buffer
+	if err := h.authorizeTemplate.Execute(&rendered, view); err != nil {
+		writeJSONError(c, http.StatusInternalServerError, "the authorization page could not be rendered")
+		return
+	}
+	c.Data(status, "text/html; charset=utf-8", rendered.Bytes())
 }
 
 // handleScript serves the embedded JSEncrypt asset.

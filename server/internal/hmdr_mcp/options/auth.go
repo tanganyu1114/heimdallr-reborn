@@ -14,6 +14,10 @@ const (
 	// DefaultAuthPathPrefix is the URL prefix the authorization page is mounted
 	// under.
 	DefaultAuthPathPrefix = "/mcp-auth"
+
+	// maxAuthEmbedAllowedOrigins bounds the number of host origins allowed to
+	// embed the authorization page in an iframe.
+	maxAuthEmbedAllowedOrigins = 16
 )
 
 // AuthOptions configures the elicitation based sign-in of the MCP service.
@@ -47,6 +51,29 @@ type AuthOptions struct {
 
 	// MaxSessions bounds the number of sessions with a bound credential.
 	MaxSessions int `json:"max-sessions" mapstructure:"max-sessions"`
+
+	// Embed configures the optional cross-origin iframe embedding of the
+	// authorization page. It is off by default.
+	Embed *AuthEmbedOptions `json:"embed" mapstructure:"embed"`
+}
+
+// AuthEmbedOptions configures the cross-origin iframe embedding of the
+// authorization page.
+//
+// The section is off by default: with Enabled false every authorize request
+// carrying the embed=1 marker answers HTTP 403 and the page keeps serving the
+// standalone layout. Turning it on requires AllowedOrigins, the exact host
+// origins allowed to frame the page; the list drives the
+// Content-Security-Policy frame-ancestors allowlist and every embedded request
+// must name one of those origins in its parentOrigin parameter.
+type AuthEmbedOptions struct {
+	// Enabled turns the iframe embedding of the authorization page on.
+	Enabled bool `json:"enabled" mapstructure:"enabled"`
+
+	// AllowedOrigins lists the exact host origins allowed to embed the page,
+	// each a bare http:// or https:// origin without wildcard, user info, path,
+	// query or fragment. It is required when Enabled is true.
+	AllowedOrigins []string `json:"allowed-origins" mapstructure:"allowed-origins"`
 }
 
 // NewAuthOptions returns AuthOptions with the documented defaults.
@@ -58,6 +85,7 @@ func NewAuthOptions() *AuthOptions {
 		SessionTTL:  authsession.DefaultSessionTTL,
 		MaxPending:  authsession.DefaultMaxPending,
 		MaxSessions: authsession.DefaultMaxSessions,
+		Embed:       &AuthEmbedOptions{},
 	}
 }
 
@@ -115,8 +143,72 @@ func (o *AuthOptions) Validate() []error {
 		errs = append(errs, errors.Errorf(
 			"--auth.max-sessions %d: must be greater than 0", o.MaxSessions))
 	}
+	if o.Embed != nil && o.Embed.Enabled {
+		errs = append(errs, o.Embed.validate()...)
+	}
 
 	return errs
+}
+
+// validate reports the invalid embed options when embedding is enabled.
+func (o *AuthEmbedOptions) validate() []error {
+	errs := make([]error, 0, 2)
+	if len(o.AllowedOrigins) == 0 {
+		errs = append(errs, errors.New(
+			"--auth.embed.allowed-origins: must not be empty when auth.embed.enabled is true"))
+	}
+	if len(o.AllowedOrigins) > maxAuthEmbedAllowedOrigins {
+		errs = append(errs, errors.Errorf(
+			"--auth.embed.allowed-origins: must not list more than %d origins", maxAuthEmbedAllowedOrigins))
+	}
+	for index, origin := range o.AllowedOrigins {
+		if err := validateAuthEmbedOrigin(origin); err != nil {
+			errs = append(errs, errors.Errorf(
+				"--auth.embed.allowed-origins[%d] %q: %v", index, origin, err))
+		}
+	}
+	return errs
+}
+
+// validateAuthEmbedOrigin checks one allowed embed origin is a bare http or
+// https origin without wildcard, user info, path, query or fragment.
+func validateAuthEmbedOrigin(raw string) error {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return errors.New("must not be empty")
+	}
+	if strings.Contains(trimmed, "*") {
+		return errors.New("must not contain a wildcard")
+	}
+	if strings.Contains(trimmed, "#") {
+		return errors.New("must not carry a query or a fragment")
+	}
+	parsed, err := url.Parse(trimmed)
+	if err != nil {
+		return err
+	}
+	// TODO(security): require the https scheme in production once TLS
+	// termination and the anti-phishing checks land; http stays accepted for
+	// local development only.
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return errors.New("must start with http:// or https://")
+	}
+	if parsed.User != nil {
+		return errors.New("must not carry user information")
+	}
+	if parsed.Host == "" {
+		return errors.New("must carry a host")
+	}
+	if strings.HasSuffix(parsed.Host, ":") {
+		return errors.New("must not carry an empty port")
+	}
+	if parsed.Path != "" && parsed.Path != "/" {
+		return errors.New("must not carry a path")
+	}
+	if parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" {
+		return errors.New("must not carry a query or a fragment")
+	}
+	return nil
 }
 
 // Complete fills in the defaults that depend on the other options and hands
@@ -140,6 +232,9 @@ func (o *AuthOptions) Complete() *CompletedAuthOptions {
 	if o.MaxSessions == 0 {
 		o.MaxSessions = authsession.DefaultMaxSessions
 	}
+	if o.Embed == nil {
+		o.Embed = &AuthEmbedOptions{}
+	}
 	return &CompletedAuthOptions{AuthOptions: o}
 }
 
@@ -154,6 +249,13 @@ func (co *CompletedAuthOptions) ToCompletedConfig() *AuthConfig {
 	if co == nil || co.AuthOptions == nil {
 		return NewAuthOptions().Complete().ToCompletedConfig()
 	}
+	embed := AuthEmbedConfig{}
+	if co.Embed != nil {
+		embed.Enabled = co.Embed.Enabled
+		if len(co.Embed.AllowedOrigins) > 0 {
+			embed.AllowedOrigins = append([]string(nil), co.Embed.AllowedOrigins...)
+		}
+	}
 	return &AuthConfig{
 		Enabled:       co.Enabled,
 		PublicBaseURL: co.PublicBaseURL,
@@ -162,7 +264,17 @@ func (co *CompletedAuthOptions) ToCompletedConfig() *AuthConfig {
 		SessionTTL:    co.SessionTTL,
 		MaxPending:    co.MaxPending,
 		MaxSessions:   co.MaxSessions,
+		Embed:         embed,
 	}
+}
+
+// AuthEmbedConfig is the resolved iframe embedding configuration.
+type AuthEmbedConfig struct {
+	// Enabled turns the iframe embedding of the authorization page on.
+	Enabled bool
+
+	// AllowedOrigins lists the exact host origins allowed to embed the page.
+	AllowedOrigins []string
 }
 
 // AuthConfig is the resolved session authentication configuration.
@@ -187,4 +299,7 @@ type AuthConfig struct {
 
 	// MaxSessions bounds the number of bound sessions.
 	MaxSessions int
+
+	// Embed is the resolved iframe embedding configuration.
+	Embed AuthEmbedConfig
 }

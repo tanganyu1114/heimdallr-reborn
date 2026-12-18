@@ -1,6 +1,7 @@
 package options
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -33,6 +34,12 @@ func TestNewAuthOptionsDefaults(t *testing.T) {
 	if options.MaxSessions != authsession.DefaultMaxSessions {
 		t.Fatalf("MaxSessions = %d, want %d", options.MaxSessions, authsession.DefaultMaxSessions)
 	}
+	if options.Embed == nil {
+		t.Fatal("the embed section must be initialized by default")
+	}
+	if options.Embed.Enabled || options.Embed.AllowedOrigins != nil {
+		t.Fatalf("Embed = %+v, want a disabled section with a nil allowlist", options.Embed)
+	}
 }
 
 // TestAuthOptionsCompleteFillsDefaults verifies the zero values of a decoded
@@ -49,12 +56,18 @@ func TestAuthOptionsCompleteFillsDefaults(t *testing.T) {
 		options.MaxSessions != authsession.DefaultMaxSessions {
 		t.Fatalf("Complete() left zero values: %+v", options)
 	}
+	if options.Embed == nil || options.Embed.Enabled || options.Embed.AllowedOrigins != nil {
+		t.Fatalf("Complete() must fill a disabled embed section: %+v", options.Embed)
+	}
 	if completed == nil || completed.AuthOptions != options {
 		t.Fatalf("Complete() = %+v, want a wrapper around the options", completed)
 	}
 	config := completed.ToCompletedConfig()
 	if config.PathPrefix != DefaultAuthPathPrefix || config.Enabled {
 		t.Fatalf("ToCompletedConfig() = %+v, want the resolved defaults", config)
+	}
+	if config.Embed.Enabled || config.Embed.AllowedOrigins != nil {
+		t.Fatalf("ToCompletedConfig().Embed = %+v, want the disabled default", config.Embed)
 	}
 
 	var nilOptions *AuthOptions
@@ -65,10 +78,37 @@ func TestAuthOptionsCompleteFillsDefaults(t *testing.T) {
 	if nilCompleted.AuthOptions.Enabled {
 		t.Fatal("Complete() on nil must keep the section disabled")
 	}
+	if nilCompleted.AuthOptions.Embed == nil {
+		t.Fatal("Complete() on nil must fill the embed section")
+	}
 
 	var nilCompletedOptions *CompletedAuthOptions
 	if config := nilCompletedOptions.ToCompletedConfig(); config == nil || config.Enabled {
 		t.Fatalf("ToCompletedConfig() on nil = %+v, want the resolved defaults", config)
+	}
+}
+
+// TestAuthOptionsEmbedConfigMapping verifies the resolved embed configuration
+// carries a private copy of the configured allowlist.
+func TestAuthOptionsEmbedConfigMapping(t *testing.T) {
+	options := NewAuthOptions()
+	options.Enabled = true
+	options.PublicBaseURL = "https://mcp.example.com"
+	options.Embed.Enabled = true
+	options.Embed.AllowedOrigins = []string{"https://chat.example.com", "https://CHAT2.example.com:443/"}
+
+	config := options.Complete().ToCompletedConfig()
+	if !config.Embed.Enabled {
+		t.Fatal("ToCompletedConfig() must propagate the embed switch")
+	}
+	if len(config.Embed.AllowedOrigins) != 2 ||
+		config.Embed.AllowedOrigins[0] != "https://chat.example.com" ||
+		config.Embed.AllowedOrigins[1] != "https://CHAT2.example.com:443/" {
+		t.Fatalf("Embed.AllowedOrigins = %v, want the configured origins", config.Embed.AllowedOrigins)
+	}
+	config.Embed.AllowedOrigins[0] = "https://mutated.example.com"
+	if options.Embed.AllowedOrigins[0] != "https://chat.example.com" {
+		t.Fatal("ToCompletedConfig() must copy the allowed origins slice")
 	}
 }
 
@@ -79,6 +119,12 @@ func TestAuthOptionsValidate(t *testing.T) {
 		options := NewAuthOptions()
 		options.Enabled = true
 		options.PublicBaseURL = "https://mcp.example.com"
+		return options
+	}
+	enabledWithEmbed := func(origins ...string) *AuthOptions {
+		options := enabled()
+		options.Embed.Enabled = true
+		options.Embed.AllowedOrigins = origins
 		return options
 	}
 
@@ -225,6 +271,94 @@ func TestAuthOptionsValidate(t *testing.T) {
 				return options
 			}(),
 			wantErrs: 1,
+		},
+		{
+			name:    "the enabled embed section accepts several origins",
+			options: enabledWithEmbed("https://chat.example.com", "http://localhost:3000/"),
+		},
+		{
+			name:    "the enabled embed section accepts upper case and the default port",
+			options: enabledWithEmbed("HTTPS://Chat.Example.com:443/"),
+		},
+		{
+			name:     "the enabled embed section requires allowed origins",
+			options:  enabledWithEmbed(),
+			wantErrs: 1,
+		},
+		{
+			name:     "the enabled embed section rejects a wildcard origin",
+			options:  enabledWithEmbed("*"),
+			wantErrs: 1,
+		},
+		{
+			name:     "the enabled embed section rejects a wildcard host",
+			options:  enabledWithEmbed("https://*.example.com"),
+			wantErrs: 1,
+		},
+		{
+			name:     "the enabled embed section rejects an origin with a path",
+			options:  enabledWithEmbed("https://chat.example.com/app"),
+			wantErrs: 1,
+		},
+		{
+			name:     "the enabled embed section rejects an origin with a query",
+			options:  enabledWithEmbed("https://chat.example.com?tenant=a"),
+			wantErrs: 1,
+		},
+		{
+			name:     "the enabled embed section rejects an origin with a fragment",
+			options:  enabledWithEmbed("https://chat.example.com#start"),
+			wantErrs: 1,
+		},
+		{
+			name:     "the enabled embed section rejects an origin with user information",
+			options:  enabledWithEmbed("https://user@chat.example.com"),
+			wantErrs: 1,
+		},
+		{
+			name:     "the enabled embed section rejects a foreign scheme",
+			options:  enabledWithEmbed("ftp://chat.example.com"),
+			wantErrs: 1,
+		},
+		{
+			name:     "the enabled embed section rejects an empty origin",
+			options:  enabledWithEmbed(""),
+			wantErrs: 1,
+		},
+		{
+			name:     "the enabled embed section rejects an origin without a host",
+			options:  enabledWithEmbed("https://"),
+			wantErrs: 1,
+		},
+		{
+			name: "the enabled embed section bounds the number of origins",
+			options: func() *AuthOptions {
+				options := enabled()
+				options.Embed.Enabled = true
+				for i := 0; i <= maxAuthEmbedAllowedOrigins; i++ {
+					options.Embed.AllowedOrigins = append(options.Embed.AllowedOrigins,
+						fmt.Sprintf("https://chat%d.example.com", i))
+				}
+				return options
+			}(),
+			wantErrs: 1,
+		},
+		{
+			name: "a disabled auth section ignores the embed options",
+			options: func() *AuthOptions {
+				options := NewAuthOptions()
+				options.Embed.Enabled = true
+				options.Embed.AllowedOrigins = []string{"*"}
+				return options
+			}(),
+		},
+		{
+			name: "a disabled embed section ignores invalid origins",
+			options: func() *AuthOptions {
+				options := enabled()
+				options.Embed.AllowedOrigins = []string{"*"}
+				return options
+			}(),
 		},
 	}
 

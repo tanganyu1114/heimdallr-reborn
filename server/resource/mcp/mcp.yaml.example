@@ -168,6 +168,18 @@ auth:
   session-ttl: 8h
   max-pending: 1024
   max-sessions: 1024
+  # Cross-origin iframe embedding of the authorization page. Off by default:
+  # with embed.enabled false every authorize request carrying embed=1 answers
+  # HTTP 403 and the page keeps its standalone layout. When enabled,
+  # allowed-origins is required and lists the exact host origins (scheme, host
+  # and optional port) allowed to frame the page; it becomes the
+  # Content-Security-Policy frame-ancestors allowlist and every embedded
+  # request must name one of them in its parentOrigin parameter. Wildcards,
+  # user info, paths, queries, fragments and foreign schemes are rejected; at
+  # most 16 origins are accepted.
+  embed:
+    enabled: false
+    allowed-origins: []   # e.g. https://chat.example.com
 
 # The process logger. Info entries go to output-paths, errors to stderr.
 log:

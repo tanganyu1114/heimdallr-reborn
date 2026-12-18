@@ -2,6 +2,7 @@ package authpage
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -293,6 +294,12 @@ func TestAuthorizePageAndAssetRoutes(t *testing.T) {
 		if got := response.Header().Get("Cache-Control"); got != "no-store" {
 			t.Fatalf("Cache-Control = %q, want no-store", got)
 		}
+		if got := response.Header().Get("Content-Security-Policy"); got != "frame-ancestors 'none'" {
+			t.Fatalf("Content-Security-Policy = %q, want frame-ancestors 'none'", got)
+		}
+		if got := response.Header().Get("X-Frame-Options"); got != "" {
+			t.Fatalf("X-Frame-Options = %q, want no denying header", got)
+		}
 		if contentType := response.Header().Get("Content-Type"); !strings.Contains(contentType, "text/html") {
 			t.Fatalf("Content-Type = %q, want text/html", contentType)
 		}
@@ -305,10 +312,18 @@ func TestAuthorizePageAndAssetRoutes(t *testing.T) {
 			"api/sdk-challenge",
 			"api/sdk-login",
 			"认证完成，请返回对话继续操作",
+			`data-hmdr-embed="0"`,
+			`data-hmdr-chrome="1"`,
+			`data-hmdr-autosize="0"`,
+			`data-hmdr-parent-origin=""`,
+			`data-hmdr-fatal-code="0"`,
 		} {
 			if !strings.Contains(body, needle) {
 				t.Fatalf("the page body does not contain %q", needle)
 			}
+		}
+		if strings.Contains(body, `class="embed"`) {
+			t.Fatal("a standalone request must not render the embed layout state")
 		}
 	})
 
@@ -320,6 +335,9 @@ func TestAuthorizePageAndAssetRoutes(t *testing.T) {
 		if got := response.Header().Get("Cache-Control"); got != "no-store" {
 			t.Fatalf("Cache-Control = %q, want no-store", got)
 		}
+		if got := response.Header().Get("Content-Security-Policy"); got != "frame-ancestors 'none'" {
+			t.Fatalf("Content-Security-Policy = %q, want frame-ancestors 'none'", got)
+		}
 		if strings.Contains(response.Body.String(), "login-form") {
 			t.Fatal("an unknown eid must not serve the page")
 		}
@@ -329,6 +347,9 @@ func TestAuthorizePageAndAssetRoutes(t *testing.T) {
 		response := serve(router, http.MethodGet, "/mcp-auth/authorize", nil, nil)
 		if response.Code != http.StatusGone {
 			t.Fatalf("status = %d, want 410", response.Code)
+		}
+		if got := response.Header().Get("Content-Security-Policy"); got != "frame-ancestors 'none'" {
+			t.Fatalf("Content-Security-Policy = %q, want frame-ancestors 'none'", got)
 		}
 	})
 
@@ -368,4 +389,278 @@ func TestAuthorizePageAndAssetRoutes(t *testing.T) {
 			t.Fatal("the script must carry the library and its license header")
 		}
 	})
+}
+
+// newEmbedTestHandler builds a handler with the embedded mode enabled and the
+// given allowlist.
+func newEmbedTestHandler(t *testing.T, manager *authsession.Manager, origins ...string) *Handler {
+	t.Helper()
+	return newTestHandler(t, manager, Config{
+		APIBaseURL: "http://127.0.0.1:1",
+		Embed: EmbedConfig{
+			Enabled:        true,
+			AllowedOrigins: origins,
+		},
+	})
+}
+
+// TestAuthorizePageEmbedMode verifies the embedded request matrix: the
+// embedded page, the presentation parameters, the origin allowlist and the
+// forbidden and fatal answers.
+func TestAuthorizePageEmbedMode(t *testing.T) {
+	manager, pending := newPendingAuth(t)
+	handler := newEmbedTestHandler(t, manager,
+		"https://chat.example.com",
+		"https://CHAT2.example.com:443/",
+	)
+	router := newTestRouter(t, handler)
+	allowlist := "frame-ancestors https://chat.example.com https://chat2.example.com"
+
+	t.Run("a valid embedded request serves the embedded page and allowlist CSP", func(t *testing.T) {
+		target := "/mcp-auth/authorize?eid=" + pending.EID +
+			"&embed=1&parentOrigin=https%3A%2F%2Fchat.example.com"
+		response := serve(router, http.MethodGet, target, nil, nil)
+		if response.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", response.Code)
+		}
+		if got := response.Header().Get("Cache-Control"); got != "no-store" {
+			t.Fatalf("Cache-Control = %q, want no-store", got)
+		}
+		if got := response.Header().Get("Content-Security-Policy"); got != allowlist {
+			t.Fatalf("Content-Security-Policy = %q, want %q", got, allowlist)
+		}
+		if got := response.Header().Get("X-Frame-Options"); got != "" {
+			t.Fatalf("X-Frame-Options = %q, want no denying header", got)
+		}
+		if contentType := response.Header().Get("Content-Type"); !strings.Contains(contentType, "text/html") {
+			t.Fatalf("Content-Type = %q, want text/html", contentType)
+		}
+		body := response.Body.String()
+		for _, needle := range []string{
+			`class="embed"`,
+			`data-hmdr-embed="1"`,
+			`data-hmdr-chrome="1"`,
+			`data-hmdr-autosize="1"`,
+			`data-hmdr-parent-origin="https://chat.example.com"`,
+			`data-hmdr-fatal-code="0"`,
+			`id="login-form"`,
+			"assets/jsencrypt.min.js",
+			"认证完成，请返回对话继续操作",
+		} {
+			if !strings.Contains(body, needle) {
+				t.Fatalf("the embedded page body does not contain %q", needle)
+			}
+		}
+	})
+
+	t.Run("another allowlisted origin is normalized", func(t *testing.T) {
+		target := "/mcp-auth/authorize?eid=" + pending.EID +
+			"&embed=1&parentOrigin=HTTPS%3A%2F%2FCHAT2.EXAMPLE.COM%3A443%2F"
+		response := serve(router, http.MethodGet, target, nil, nil)
+		if response.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", response.Code)
+		}
+		if got := response.Header().Get("Content-Security-Policy"); got != allowlist {
+			t.Fatalf("Content-Security-Policy = %q, want %q", got, allowlist)
+		}
+		body := response.Body.String()
+		if !strings.Contains(body, `data-hmdr-parent-origin="https://chat2.example.com"`) {
+			t.Fatal("the embedded page must carry the normalized parent origin")
+		}
+	})
+
+	t.Run("chrome=0 and autosize=0 are reflected in the rendered attributes", func(t *testing.T) {
+		target := "/mcp-auth/authorize?eid=" + pending.EID +
+			"&embed=1&parentOrigin=https%3A%2F%2Fchat.example.com&chrome=0&autosize=0"
+		response := serve(router, http.MethodGet, target, nil, nil)
+		if response.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", response.Code)
+		}
+		body := response.Body.String()
+		for _, needle := range []string{
+			`class="embed no-chrome"`,
+			`data-hmdr-chrome="0"`,
+			`data-hmdr-autosize="0"`,
+		} {
+			if !strings.Contains(body, needle) {
+				t.Fatalf("the embedded page body does not contain %q", needle)
+			}
+		}
+		if strings.Contains(body, `data-hmdr-autosize="1"`) {
+			t.Fatal("autosize=0 must not render the autosize flag as enabled")
+		}
+	})
+
+	t.Run("a missing or disallowed parent origin answers forbidden", func(t *testing.T) {
+		for _, target := range []string{
+			"/mcp-auth/authorize?eid=" + pending.EID + "&embed=1",
+			"/mcp-auth/authorize?eid=" + pending.EID + "&embed=1&parentOrigin=",
+			"/mcp-auth/authorize?eid=" + pending.EID + "&embed=1&parentOrigin=https%3A%2F%2Fevil.example.com",
+			"/mcp-auth/authorize?eid=" + pending.EID + "&embed=1&parentOrigin=not-an-origin",
+		} {
+			response := serve(router, http.MethodGet, target, nil, nil)
+			if response.Code != http.StatusForbidden {
+				t.Fatalf("target %q: status = %d, want 403", target, response.Code)
+			}
+			if got := response.Header().Get("Cache-Control"); got != "no-store" {
+				t.Fatalf("Cache-Control = %q, want no-store", got)
+			}
+			if got := response.Header().Get("Content-Security-Policy"); got != "frame-ancestors 'none'" {
+				t.Fatalf("Content-Security-Policy = %q, want frame-ancestors 'none'", got)
+			}
+			if strings.Contains(response.Body.String(), "login-form") {
+				t.Fatalf("target %q: a forbidden embed must not serve the page", target)
+			}
+			var payload struct {
+				Code int    `json:"code"`
+				Msg  string `json:"msg"`
+			}
+			if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+				t.Fatalf("target %q: decode forbidden answer: %v", target, err)
+			}
+			if payload.Code != http.StatusForbidden || payload.Msg != embedForbiddenMessage {
+				t.Fatalf("target %q: forbidden payload = %+v, want code 403 and %q", target, payload, embedForbiddenMessage)
+			}
+		}
+	})
+
+	t.Run("embed=1 is forbidden when embedding is disabled", func(t *testing.T) {
+		disabledHandler := newTestHandler(t, manager, Config{APIBaseURL: "http://127.0.0.1:1"})
+		disabledRouter := newTestRouter(t, disabledHandler)
+		target := "/mcp-auth/authorize?eid=" + pending.EID +
+			"&embed=1&parentOrigin=https%3A%2F%2Fchat.example.com"
+		response := serve(disabledRouter, http.MethodGet, target, nil, nil)
+		if response.Code != http.StatusForbidden {
+			t.Fatalf("status = %d, want 403", response.Code)
+		}
+		if got := response.Header().Get("Content-Security-Policy"); got != "frame-ancestors 'none'" {
+			t.Fatalf("Content-Security-Policy = %q, want frame-ancestors 'none'", got)
+		}
+		var payload struct {
+			Code int    `json:"code"`
+			Msg  string `json:"msg"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+			t.Fatalf("decode forbidden answer: %v", err)
+		}
+		if payload.Code != http.StatusForbidden || payload.Msg != embedForbiddenMessage {
+			t.Fatalf("forbidden payload = %+v, want code 403 and %q", payload, embedForbiddenMessage)
+		}
+		if strings.Contains(response.Body.String(), "login-form") {
+			t.Fatal("a forbidden embed must not serve the page")
+		}
+	})
+
+	t.Run("an invalid embedded link renders the embedded fatal error page", func(t *testing.T) {
+		for _, target := range []string{
+			"/mcp-auth/authorize?eid=unknown&embed=1&parentOrigin=https%3A%2F%2Fchat.example.com",
+			"/mcp-auth/authorize?embed=1&parentOrigin=https%3A%2F%2Fchat.example.com",
+		} {
+			response := serve(router, http.MethodGet, target, nil, nil)
+			if response.Code != http.StatusGone {
+				t.Fatalf("target %q: status = %d, want 410", target, response.Code)
+			}
+			if got := response.Header().Get("Cache-Control"); got != "no-store" {
+				t.Fatalf("Cache-Control = %q, want no-store", got)
+			}
+			if got := response.Header().Get("Content-Security-Policy"); got != allowlist {
+				t.Fatalf("Content-Security-Policy = %q, want %q", got, allowlist)
+			}
+			if contentType := response.Header().Get("Content-Type"); !strings.Contains(contentType, "text/html") {
+				t.Fatalf("Content-Type = %q, want text/html", contentType)
+			}
+			body := response.Body.String()
+			for _, needle := range []string{
+				`class="embed"`,
+				`data-hmdr-embed="1"`,
+				`data-hmdr-fatal-code="410"`,
+				`data-hmdr-fatal-message="` + embedFatalAuthorizeMessage + `"`,
+				embedFatalAuthorizeMessage,
+				`data-hmdr-parent-origin="https://chat.example.com"`,
+			} {
+				if !strings.Contains(body, needle) {
+					t.Fatalf("the fatal embedded page does not contain %q", needle)
+				}
+			}
+			for _, forbidden := range []string{`id="login-form"`, `id="apikey-form"`, "<form"} {
+				if strings.Contains(body, forbidden) {
+					t.Fatalf("the fatal embedded page must not contain %q", forbidden)
+				}
+			}
+		}
+	})
+
+	t.Run("an expired embedded link renders the embedded fatal error page", func(t *testing.T) {
+		current := time.Now()
+		expiring := authsession.NewManager(authsession.Settings{
+			PendingTTL: time.Minute,
+			Now:        func() time.Time { return current },
+		})
+		expiredPending, created := expiring.BeginAuthorization("session-a", "group_get")
+		if !created {
+			t.Fatal("BeginAuthorization() must create a pending")
+		}
+		expiringHandler := newEmbedTestHandler(t, expiring, "https://chat.example.com")
+		expiringRouter := newTestRouter(t, expiringHandler)
+		current = current.Add(2 * time.Minute)
+
+		target := "/mcp-auth/authorize?eid=" + expiredPending.EID +
+			"&embed=1&parentOrigin=https%3A%2F%2Fchat.example.com"
+		response := serve(expiringRouter, http.MethodGet, target, nil, nil)
+		if response.Code != http.StatusGone {
+			t.Fatalf("status = %d, want 410", response.Code)
+		}
+		if !strings.Contains(response.Body.String(), `data-hmdr-fatal-code="410"`) {
+			t.Fatal("an expired embedded link must render the fatal error page")
+		}
+	})
+}
+
+// TestAuthorizePageEmbedProtocol verifies the static postMessage bridge and
+// its credential safety invariants.
+func TestAuthorizePageEmbedProtocol(t *testing.T) {
+	page := string(authorizePageHTML)
+	for _, needle := range []string{
+		"postMessage",
+		"heimdallr-mcp-auth",
+		"heimdallr-mcp-auth-host",
+		"BRIDGE_VERSION = 1",
+		"parentOrigin",
+		"ResizeObserver",
+		"reportResize",
+		"reportSuccess",
+		"reportFormError",
+		"window.parent !== window",
+		"userName",
+		"expiresAt",
+		"channel",
+		"retryable",
+		"host-request",
+		"'ready'",
+		"'state'",
+		"'resize'",
+		"'success'",
+		"'error'",
+		"'cancelled'",
+		"'cancel'",
+		"'loading'",
+		"'submitting'",
+	} {
+		if !strings.Contains(page, needle) {
+			t.Fatalf("the authorization page does not contain %q", needle)
+		}
+	}
+	if strings.Contains(page, "'*'") {
+		t.Fatal("the authorization page must not use a wildcard postMessage target origin")
+	}
+	if strings.Contains(page, "token") {
+		t.Fatal("the authorization page must not reference a token")
+	}
+	for _, forbidden := range []string{
+		"localStorage", "sessionStorage", "indexedDB", "document.cookie", "console.",
+	} {
+		if strings.Contains(page, forbidden) {
+			t.Fatalf("the authorization page must not reference %q", forbidden)
+		}
+	}
 }
