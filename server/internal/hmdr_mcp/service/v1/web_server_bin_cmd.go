@@ -26,7 +26,7 @@ func (s *webServerBinCMDService) Exec(
 	if err := s.factory.requireConfirm(req.Confirm); err != nil {
 		return mcpapiv1.BinCMDExecResp{}, err
 	}
-	if err := requireServerName(req.Options.ServerName); err != nil {
+	if err := requireWebServerTarget(req.Options.GroupID, req.Options.HostID, req.Options.ServerName); err != nil {
 		return mcpapiv1.BinCMDExecResp{}, err
 	}
 	if len(req.Options.Args) == 0 {

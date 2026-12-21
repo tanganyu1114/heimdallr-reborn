@@ -34,7 +34,7 @@ func (s *webServerConfigService) GetOptions(
 func (s *webServerConfigService) GetConfigTextLines(
 	ctx context.Context, req mcpapiv1.GetConfigTextLinesReq,
 ) (mcpapiv1.TextLinesResp, error) {
-	if err := s.prepareRead(ctx, req.Options.ServerName); err != nil {
+	if err := s.prepareRead(ctx, req.Options); err != nil {
 		return mcpapiv1.TextLinesResp{}, err
 	}
 	lines, err := s.factory.store.WebServerConfigs().GetConfigTextLines(ctx, &req.Options)
@@ -48,7 +48,7 @@ func (s *webServerConfigService) GetConfigTextLines(
 func (s *webServerConfigService) GetContextTextLines(
 	ctx context.Context, req mcpapiv1.GetContextTextLinesReq,
 ) (mcpapiv1.TextLinesResp, error) {
-	if err := s.prepareRead(ctx, req.Options.ServerName); err != nil {
+	if err := s.prepareRead(ctx, req.Options.WebServerOptions); err != nil {
 		return mcpapiv1.TextLinesResp{}, err
 	}
 	if err := s.prepareContextRead(ctx, req.Options.WebServerOptions, req.Options.Config,
@@ -69,7 +69,7 @@ func (s *webServerConfigService) GetContextTextLines(
 func (s *webServerConfigService) GetConfig(
 	ctx context.Context, req mcpapiv1.GetConfigReq,
 ) (mcpapiv1.GetConfigResp, error) {
-	if err := s.prepareRead(ctx, req.Options.ServerName); err != nil {
+	if err := s.prepareRead(ctx, req.Options); err != nil {
 		return mcpapiv1.GetConfigResp{}, err
 	}
 	ngconf, fingerprints, err := s.factory.store.WebServerConfigs().GetConfig(ctx, &req.Options)
@@ -90,7 +90,7 @@ func (s *webServerConfigService) GetConfig(
 func (s *webServerConfigService) GetIncludedConfigs(
 	ctx context.Context, req mcpapiv1.GetIncludedConfigsReq,
 ) (mcpapiv1.IncludedConfigsResp, error) {
-	if err := s.prepareRead(ctx, req.Options.ServerName); err != nil {
+	if err := s.prepareRead(ctx, req.Options.WebServerOptions); err != nil {
 		return mcpapiv1.IncludedConfigsResp{}, err
 	}
 	if err := s.prepareContextRead(ctx, req.Options.WebServerOptions, req.Options.Config,
@@ -108,7 +108,7 @@ func (s *webServerConfigService) GetIncludedConfigs(
 func (s *webServerConfigService) SearchContextPositions(
 	ctx context.Context, req mcpapiv1.SearchContextPositionsReq,
 ) (mcpapiv1.SearchContextPositionsResp, error) {
-	if err := s.prepareRead(ctx, req.Options.ServerName); err != nil {
+	if err := s.prepareRead(ctx, req.Options.WebServerOptions); err != nil {
 		return mcpapiv1.SearchContextPositionsResp{}, err
 	}
 	if req.Options.Keywords == "" {
@@ -129,7 +129,7 @@ func (s *webServerConfigService) SearchContextPositions(
 func (s *webServerConfigService) InsertWithClone(
 	ctx context.Context, req mcpapiv1.InsertWithCloneReq,
 ) (mcpapiv1.WriteResp, error) {
-	if err := s.prepareWrite(ctx, req.Options.ServerName, req.Confirm); err != nil {
+	if err := s.prepareWrite(ctx, req.Options.WebServerOptions, req.Confirm); err != nil {
 		return mcpapiv1.WriteResp{}, err
 	}
 	err := s.factory.store.WebServerConfigs().InsertWithClone(ctx, &req.Options)
@@ -140,7 +140,7 @@ func (s *webServerConfigService) InsertWithClone(
 func (s *webServerConfigService) InsertWithNew(
 	ctx context.Context, req mcpapiv1.InsertWithNewReq,
 ) (mcpapiv1.WriteResp, error) {
-	if err := s.prepareWrite(ctx, req.Options.ServerName, req.Confirm); err != nil {
+	if err := s.prepareWrite(ctx, req.Options.WebServerOptions, req.Confirm); err != nil {
 		return mcpapiv1.WriteResp{}, err
 	}
 	err := s.factory.store.WebServerConfigs().InsertWithNew(ctx, &req.Options)
@@ -151,7 +151,7 @@ func (s *webServerConfigService) InsertWithNew(
 func (s *webServerConfigService) Remove(
 	ctx context.Context, req mcpapiv1.RemoveReq,
 ) (mcpapiv1.WriteResp, error) {
-	if err := s.prepareWrite(ctx, req.Options.ServerName, req.Confirm); err != nil {
+	if err := s.prepareWrite(ctx, req.Options.WebServerOptions, req.Confirm); err != nil {
 		return mcpapiv1.WriteResp{}, err
 	}
 	if err := requireConfigName(req.Options.Config); err != nil {
@@ -165,7 +165,7 @@ func (s *webServerConfigService) Remove(
 func (s *webServerConfigService) UpdateConfig(
 	ctx context.Context, req mcpapiv1.UpdateConfigReq,
 ) (mcpapiv1.WriteResp, error) {
-	if err := s.prepareWrite(ctx, req.Options.ServerName, req.Confirm); err != nil {
+	if err := s.prepareWrite(ctx, req.Options.WebServerOptions, req.Confirm); err != nil {
 		return mcpapiv1.WriteResp{}, err
 	}
 	if len(req.Options.Data) == 0 {
@@ -184,7 +184,7 @@ func (s *webServerConfigService) UpdateConfig(
 func (s *webServerConfigService) ModifyContextValue(
 	ctx context.Context, req mcpapiv1.ModifyContextValueReq,
 ) (mcpapiv1.WriteResp, error) {
-	if err := s.prepareWrite(ctx, req.Options.ServerName, req.Confirm); err != nil {
+	if err := s.prepareWrite(ctx, req.Options.WebServerOptions, req.Confirm); err != nil {
 		return mcpapiv1.WriteResp{}, err
 	}
 	if err := requireConfigName(req.Options.Position.Config); err != nil {
@@ -198,7 +198,7 @@ func (s *webServerConfigService) ModifyContextValue(
 func (s *webServerConfigService) ModifyWithClone(
 	ctx context.Context, req mcpapiv1.ModifyWithCloneReq,
 ) (mcpapiv1.WriteResp, error) {
-	if err := s.prepareWrite(ctx, req.Options.ServerName, req.Confirm); err != nil {
+	if err := s.prepareWrite(ctx, req.Options.WebServerOptions, req.Confirm); err != nil {
 		return mcpapiv1.WriteResp{}, err
 	}
 	if err := requireConfigName(req.Options.Position.Config); err != nil {
@@ -212,7 +212,7 @@ func (s *webServerConfigService) ModifyWithClone(
 func (s *webServerConfigService) ChangeContextEnabledState(
 	ctx context.Context, req mcpapiv1.ChangeContextEnabledStateReq,
 ) (mcpapiv1.WriteResp, error) {
-	if err := s.prepareWrite(ctx, req.Options.ServerName, req.Confirm); err != nil {
+	if err := s.prepareWrite(ctx, req.Options.WebServerOptions, req.Confirm); err != nil {
 		return mcpapiv1.WriteResp{}, err
 	}
 	if err := requireConfigName(req.Options.Position.Config); err != nil {
@@ -226,7 +226,7 @@ func (s *webServerConfigService) ChangeContextEnabledState(
 func (s *webServerConfigService) ModifyWithNew(
 	ctx context.Context, req mcpapiv1.ModifyWithNewReq,
 ) (mcpapiv1.WriteResp, error) {
-	if err := s.prepareWrite(ctx, req.Options.ServerName, req.Confirm); err != nil {
+	if err := s.prepareWrite(ctx, req.Options.WebServerOptions, req.Confirm); err != nil {
 		return mcpapiv1.WriteResp{}, err
 	}
 	if err := requireConfigName(req.Options.Position.Config); err != nil {
@@ -240,7 +240,7 @@ func (s *webServerConfigService) ModifyWithNew(
 func (s *webServerConfigService) Move(
 	ctx context.Context, req mcpapiv1.MoveReq,
 ) (mcpapiv1.WriteResp, error) {
-	if err := s.prepareWrite(ctx, req.Options.ServerName, req.Confirm); err != nil {
+	if err := s.prepareWrite(ctx, req.Options.WebServerOptions, req.Confirm); err != nil {
 		return mcpapiv1.WriteResp{}, err
 	}
 	if err := requireConfigName(req.Options.Position.Config); err != nil {
@@ -251,11 +251,11 @@ func (s *webServerConfigService) Move(
 }
 
 // prepareRead applies the gates every read goes through.
-func (s *webServerConfigService) prepareRead(ctx context.Context, serverName string) error {
+func (s *webServerConfigService) prepareRead(ctx context.Context, options apiv1.WebServerOptions) error {
 	if err := requireToken(ctx); err != nil {
 		return err
 	}
-	return requireServerName(serverName)
+	return requireWebServerTarget(options.GroupID, options.HostID, options.ServerName)
 }
 
 // prepareContextRead applies the gates of a read that points at one context.
@@ -293,7 +293,7 @@ func (s *webServerConfigService) ensureFingerprints(
 
 // prepareWrite applies the gates every write goes through.
 func (s *webServerConfigService) prepareWrite(
-	ctx context.Context, serverName string, confirm bool,
+	ctx context.Context, options apiv1.WebServerOptions, confirm bool,
 ) error {
 	if err := requireToken(ctx); err != nil {
 		return err
@@ -301,7 +301,7 @@ func (s *webServerConfigService) prepareWrite(
 	if err := s.factory.requireConfirm(confirm); err != nil {
 		return err
 	}
-	return requireServerName(serverName)
+	return requireWebServerTarget(options.GroupID, options.HostID, options.ServerName)
 }
 
 // writeResult turns the outcome of a write into the answer of the tool.

@@ -194,12 +194,43 @@ func invalidArgument(format string, args ...interface{}) error {
 		"the tool arguments are invalid")
 }
 
-// requireServerName validates the target of a tool.
-func requireServerName(serverName string) error {
-	if strings.TrimSpace(serverName) == "" {
-		return invalidArgument("the web server name must not be empty")
+// requireGroupID validates the group of the target web server.
+func requireGroupID(groupID uint) error {
+	if groupID == 0 {
+		return invalidArgument(
+			"the group id must be greater than 0, read group_id, host_id and server_name with web_server_config_get_options and repeat the call")
 	}
 	return nil
+}
+
+// requireHostID validates the host of the target web server.
+func requireHostID(hostID uint) error {
+	if hostID == 0 {
+		return invalidArgument(
+			"the host id must be greater than 0, read group_id, host_id and server_name with web_server_config_get_options and repeat the call")
+	}
+	return nil
+}
+
+// requireServerName validates the name of the target web server.
+func requireServerName(serverName string) error {
+	if strings.TrimSpace(serverName) == "" {
+		return invalidArgument(
+			"the web server name must not be empty, read group_id, host_id and server_name with web_server_config_get_options and repeat the call")
+	}
+	return nil
+}
+
+// requireWebServerTarget validates the three coordinates that identify the web
+// server a targeted tool works on.
+func requireWebServerTarget(groupID, hostID uint, serverName string) error {
+	if err := requireGroupID(groupID); err != nil {
+		return err
+	}
+	if err := requireHostID(hostID); err != nil {
+		return err
+	}
+	return requireServerName(serverName)
 }
 
 // requireConfigName validates the configuration file a tool points at.

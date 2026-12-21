@@ -6,8 +6,8 @@ package wire
 // writing a call against the common case, a server name, should not have to
 // build a two-level object for it.
 type WebServerTarget struct {
-	GroupID    uint   `json:"group_id,omitempty" jsonschema:"the identifier of the group that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的分组标识符，未知时可省略"`
-	HostID     uint   `json:"host_id,omitempty" jsonschema:"the identifier of the host that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的主机标识符，未知时可省略"`
+	GroupID    uint   `json:"group_id,omitempty" jsonschema:"the identifier of the group that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的分组标识符，必填：通过 web_server_config_get_options 读取"`
+	HostID     uint   `json:"host_id,omitempty" jsonschema:"the identifier of the host that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的主机标识符，必填：通过 web_server_config_get_options 读取"`
 	ServerName string `json:"server_name" jsonschema:"the nginx server name of the web server, as web_server_config_get_options lists it\n\n中文：Web 服务器的 nginx server 名称，与 web_server_config_get_options 列出的值一致"`
 }
 

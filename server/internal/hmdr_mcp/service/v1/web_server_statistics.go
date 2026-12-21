@@ -21,7 +21,7 @@ func (s *webServerStatisticsService) GetProxyServiceInfo(
 	if err := requireToken(ctx); err != nil {
 		return mcpapiv1.ProxyServiceInfoResp{}, err
 	}
-	if err := requireServerName(req.Options.ServerName); err != nil {
+	if err := requireWebServerTarget(req.Options.GroupID, req.Options.HostID, req.Options.ServerName); err != nil {
 		return mcpapiv1.ProxyServiceInfoResp{}, err
 	}
 	infos, err := s.factory.store.WebServerStatistics().GetProxyServiceInfo(ctx, &req.Options)
@@ -41,7 +41,7 @@ func (s *webServerStatisticsService) ConnectivityCheckOfProxyService(
 	if err := requireToken(ctx); err != nil {
 		return mcpapiv1.ConnectivityCheckResp{}, err
 	}
-	if err := requireServerName(req.Options.ServerName); err != nil {
+	if err := requireWebServerTarget(req.Options.GroupID, req.Options.HostID, req.Options.ServerName); err != nil {
 		return mcpapiv1.ConnectivityCheckResp{}, err
 	}
 	if err := requireConfigName(req.Options.Config); err != nil {
@@ -62,7 +62,7 @@ func (s *webServerStatisticsService) ExportProxyServiceInfoToExcel(
 	if err := requireToken(ctx); err != nil {
 		return mcpapiv1.ExportProxyServiceInfoResp{}, err
 	}
-	if err := requireServerName(req.Options.ServerName); err != nil {
+	if err := requireWebServerTarget(req.Options.GroupID, req.Options.HostID, req.Options.ServerName); err != nil {
 		return mcpapiv1.ExportProxyServiceInfoResp{}, err
 	}
 	workbook, err := s.factory.store.WebServerStatistics().ExportProxyServiceInfoToExcel(ctx, &req.Options)

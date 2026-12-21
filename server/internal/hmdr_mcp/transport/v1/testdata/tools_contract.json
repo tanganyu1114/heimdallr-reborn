@@ -519,12 +519,12 @@
           "type": "boolean"
         },
         "group_id": {
-          "description": "the identifier of the group that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的分组标识符，未知时可省略",
+          "description": "the identifier of the group that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的分组标识符，必填：通过 web_server_config_get_options 读取",
           "minimum": 0,
           "type": "integer"
         },
         "host_id": {
-          "description": "the identifier of the host that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的主机标识符，未知时可省略",
+          "description": "the identifier of the host that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的主机标识符，必填：通过 web_server_config_get_options 读取",
           "minimum": 0,
           "type": "integer"
         },
@@ -580,12 +580,12 @@
           "type": "boolean"
         },
         "group_id": {
-          "description": "the identifier of the group that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的分组标识符，未知时可省略",
+          "description": "the identifier of the group that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的分组标识符，必填：通过 web_server_config_get_options 读取",
           "minimum": 0,
           "type": "integer"
         },
         "host_id": {
-          "description": "the identifier of the host that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的主机标识符，未知时可省略",
+          "description": "the identifier of the host that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的主机标识符，必填：通过 web_server_config_get_options 读取",
           "minimum": 0,
           "type": "integer"
         },
@@ -671,12 +671,12 @@
       "additionalProperties": false,
       "properties": {
         "group_id": {
-          "description": "the identifier of the group that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的分组标识符，未知时可省略",
+          "description": "the identifier of the group that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的分组标识符，必填：通过 web_server_config_get_options 读取",
           "minimum": 0,
           "type": "integer"
         },
         "host_id": {
-          "description": "the identifier of the host that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的主机标识符，未知时可省略",
+          "description": "the identifier of the host that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的主机标识符，必填：通过 web_server_config_get_options 读取",
           "minimum": 0,
           "type": "integer"
         },
@@ -734,12 +734,12 @@
           ]
         },
         "group_id": {
-          "description": "the identifier of the group that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的分组标识符，未知时可省略",
+          "description": "the identifier of the group that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的分组标识符，必填：通过 web_server_config_get_options 读取",
           "minimum": 0,
           "type": "integer"
         },
         "host_id": {
-          "description": "the identifier of the host that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的主机标识符，未知时可省略",
+          "description": "the identifier of the host that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的主机标识符，必填：通过 web_server_config_get_options 读取",
           "minimum": 0,
           "type": "integer"
         },
@@ -798,12 +798,12 @@
           ]
         },
         "group_id": {
-          "description": "the identifier of the group that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的分组标识符，未知时可省略",
+          "description": "the identifier of the group that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的分组标识符，必填：通过 web_server_config_get_options 读取",
           "minimum": 0,
           "type": "integer"
         },
         "host_id": {
-          "description": "the identifier of the host that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的主机标识符，未知时可省略",
+          "description": "the identifier of the host that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的主机标识符，必填：通过 web_server_config_get_options 读取",
           "minimum": 0,
           "type": "integer"
         },
@@ -958,12 +958,12 @@
       "additionalProperties": false,
       "properties": {
         "group_id": {
-          "description": "the identifier of the group that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的分组标识符，未知时可省略",
+          "description": "the identifier of the group that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的分组标识符，必填：通过 web_server_config_get_options 读取",
           "minimum": 0,
           "type": "integer"
         },
         "host_id": {
-          "description": "the identifier of the host that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的主机标识符，未知时可省略",
+          "description": "the identifier of the host that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的主机标识符，必填：通过 web_server_config_get_options 读取",
           "minimum": 0,
           "type": "integer"
         },
@@ -1032,12 +1032,12 @@
           "type": "boolean"
         },
         "group_id": {
-          "description": "the identifier of the group that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的分组标识符，未知时可省略",
+          "description": "the identifier of the group that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的分组标识符，必填：通过 web_server_config_get_options 读取",
           "minimum": 0,
           "type": "integer"
         },
         "host_id": {
-          "description": "the identifier of the host that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的主机标识符，未知时可省略",
+          "description": "the identifier of the host that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的主机标识符，必填：通过 web_server_config_get_options 读取",
           "minimum": 0,
           "type": "integer"
         },
@@ -1161,11 +1161,11 @@
           "type": "boolean"
         },
         "group_id": {
-          "description": "the identifier of the group that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的分组标识符，未知时可省略",
+          "description": "the identifier of the group that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的分组标识符，必填：通过 web_server_config_get_options 读取",
           "type": "integer"
         },
         "host_id": {
-          "description": "the identifier of the host that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的主机标识符，未知时可省略",
+          "description": "the identifier of the host that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的主机标识符，必填：通过 web_server_config_get_options 读取",
           "type": "integer"
         },
         "new_context": {
@@ -1289,11 +1289,11 @@
           "type": "boolean"
         },
         "group_id": {
-          "description": "the identifier of the group that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的分组标识符，未知时可省略",
+          "description": "the identifier of the group that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的分组标识符，必填：通过 web_server_config_get_options 读取",
           "type": "integer"
         },
         "host_id": {
-          "description": "the identifier of the host that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的主机标识符，未知时可省略",
+          "description": "the identifier of the host that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的主机标识符，必填：通过 web_server_config_get_options 读取",
           "type": "integer"
         },
         "new_context": {
@@ -1411,12 +1411,12 @@
           "type": "boolean"
         },
         "group_id": {
-          "description": "the identifier of the group that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的分组标识符，未知时可省略",
+          "description": "the identifier of the group that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的分组标识符，必填：通过 web_server_config_get_options 读取",
           "minimum": 0,
           "type": "integer"
         },
         "host_id": {
-          "description": "the identifier of the host that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的主机标识符，未知时可省略",
+          "description": "the identifier of the host that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的主机标识符，必填：通过 web_server_config_get_options 读取",
           "minimum": 0,
           "type": "integer"
         },
@@ -1540,11 +1540,11 @@
           "type": "boolean"
         },
         "group_id": {
-          "description": "the identifier of the group that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的分组标识符，未知时可省略",
+          "description": "the identifier of the group that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的分组标识符，必填：通过 web_server_config_get_options 读取",
           "type": "integer"
         },
         "host_id": {
-          "description": "the identifier of the host that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的主机标识符，未知时可省略",
+          "description": "the identifier of the host that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的主机标识符，必填：通过 web_server_config_get_options 读取",
           "type": "integer"
         },
         "new_context": {
@@ -1634,12 +1634,12 @@
           "type": "boolean"
         },
         "group_id": {
-          "description": "the identifier of the group that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的分组标识符，未知时可省略",
+          "description": "the identifier of the group that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的分组标识符，必填：通过 web_server_config_get_options 读取",
           "minimum": 0,
           "type": "integer"
         },
         "host_id": {
-          "description": "the identifier of the host that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的主机标识符，未知时可省略",
+          "description": "the identifier of the host that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的主机标识符，必填：通过 web_server_config_get_options 读取",
           "minimum": 0,
           "type": "integer"
         },
@@ -1753,12 +1753,12 @@
           "type": "boolean"
         },
         "group_id": {
-          "description": "the identifier of the group that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的分组标识符，未知时可省略",
+          "description": "the identifier of the group that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的分组标识符，必填：通过 web_server_config_get_options 读取",
           "minimum": 0,
           "type": "integer"
         },
         "host_id": {
-          "description": "the identifier of the host that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的主机标识符，未知时可省略",
+          "description": "the identifier of the host that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的主机标识符，必填：通过 web_server_config_get_options 读取",
           "minimum": 0,
           "type": "integer"
         },
@@ -1843,12 +1843,12 @@
       "additionalProperties": false,
       "properties": {
         "group_id": {
-          "description": "the identifier of the group that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的分组标识符，未知时可省略",
+          "description": "the identifier of the group that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的分组标识符，必填：通过 web_server_config_get_options 读取",
           "minimum": 0,
           "type": "integer"
         },
         "host_id": {
-          "description": "the identifier of the host that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的主机标识符，未知时可省略",
+          "description": "the identifier of the host that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的主机标识符，必填：通过 web_server_config_get_options 读取",
           "minimum": 0,
           "type": "integer"
         },
@@ -1969,12 +1969,12 @@
           "type": "string"
         },
         "group_id": {
-          "description": "the identifier of the group that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的分组标识符，未知时可省略",
+          "description": "the identifier of the group that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的分组标识符，必填：通过 web_server_config_get_options 读取",
           "minimum": 0,
           "type": "integer"
         },
         "host_id": {
-          "description": "the identifier of the host that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的主机标识符，未知时可省略",
+          "description": "the identifier of the host that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的主机标识符，必填：通过 web_server_config_get_options 读取",
           "minimum": 0,
           "type": "integer"
         },
@@ -2049,12 +2049,12 @@
           ]
         },
         "group_id": {
-          "description": "the identifier of the group that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的分组标识符，未知时可省略",
+          "description": "the identifier of the group that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的分组标识符，必填：通过 web_server_config_get_options 读取",
           "minimum": 0,
           "type": "integer"
         },
         "host_id": {
-          "description": "the identifier of the host that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的主机标识符，未知时可省略",
+          "description": "the identifier of the host that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的主机标识符，必填：通过 web_server_config_get_options 读取",
           "minimum": 0,
           "type": "integer"
         },
@@ -2255,12 +2255,12 @@
       "additionalProperties": false,
       "properties": {
         "group_id": {
-          "description": "the identifier of the group that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的分组标识符，未知时可省略",
+          "description": "the identifier of the group that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的分组标识符，必填：通过 web_server_config_get_options 读取",
           "minimum": 0,
           "type": "integer"
         },
         "host_id": {
-          "description": "the identifier of the host that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的主机标识符，未知时可省略",
+          "description": "the identifier of the host that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的主机标识符，必填：通过 web_server_config_get_options 读取",
           "minimum": 0,
           "type": "integer"
         },
@@ -2302,12 +2302,12 @@
       "additionalProperties": false,
       "properties": {
         "group_id": {
-          "description": "the identifier of the group that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的分组标识符，未知时可省略",
+          "description": "the identifier of the group that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的分组标识符，必填：通过 web_server_config_get_options 读取",
           "minimum": 0,
           "type": "integer"
         },
         "host_id": {
-          "description": "the identifier of the host that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的主机标识符，未知时可省略",
+          "description": "the identifier of the host that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的主机标识符，必填：通过 web_server_config_get_options 读取",
           "minimum": 0,
           "type": "integer"
         },

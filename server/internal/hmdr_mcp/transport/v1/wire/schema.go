@@ -30,11 +30,11 @@ func NewContextToolInputSchema() *jsonschema.Schema {
 		Properties: map[string]*jsonschema.Schema{
 			"group_id": {
 				Type:        "integer",
-				Description: "the identifier of the group that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的分组标识符，未知时可省略",
+				Description: "the identifier of the group that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的分组标识符，必填：通过 web_server_config_get_options 读取",
 			},
 			"host_id": {
 				Type:        "integer",
-				Description: "the identifier of the host that owns the web server, omit it when unknown\n\n中文：拥有该 Web 服务器的主机标识符，未知时可省略",
+				Description: "the identifier of the host that owns the web server, required: read it with web_server_config_get_options\n\n中文：拥有该 Web 服务器的主机标识符，必填：通过 web_server_config_get_options 读取",
 			},
 			"server_name": {
 				Type:        "string",

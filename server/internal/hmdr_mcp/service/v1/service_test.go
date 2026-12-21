@@ -47,6 +47,16 @@ func newTestFactory(t *testing.T, opts ...Option) (Factory, *storev1.MockFactory
 	return NewServiceFactory(store, opts...), store, ctrl
 }
 
+// errorChainText joins the messages of an error chain, so a test can assert the
+// cause a coded error carries.
+func errorChainText(err error) string {
+	parts := make([]string, 0, 3)
+	for current := err; current != nil; current = errors.Unwrap(current) {
+		parts = append(parts, current.Error())
+	}
+	return strings.Join(parts, " | ")
+}
+
 // TestEveryEntryPointRequiresCredential verifies every entry point refuses a
 // call that carries no caller credential with the documented error code.
 func TestEveryEntryPointRequiresCredential(t *testing.T) {
@@ -238,7 +248,7 @@ func TestWriteToolsSkipConfirmationWhenDisabled(t *testing.T) {
 
 	resp, err := factory.WebServerConfigs().Remove(authedContext(), mcpapiv1.RemoveReq{
 		Options: apiv1.WebServerConfigTargetContextOptions{
-			WebServerOptions: apiv1.WebServerOptions{ServerName: "web-01"},
+			WebServerOptions: apiv1.WebServerOptions{GroupID: 1, HostID: 1, ServerName: "web-01"},
 			ConfigContextPos: apiv1.ConfigContextPos{Config: "nginx.conf"},
 		},
 	})
@@ -259,7 +269,7 @@ func TestWriteToolsRejectEmptyServerName(t *testing.T) {
 
 	_, err := factory.WebServerConfigs().Remove(ctx, mcpapiv1.RemoveReq{
 		Options: apiv1.WebServerConfigTargetContextOptions{
-			WebServerOptions: apiv1.WebServerOptions{ServerName: "  "},
+			WebServerOptions: apiv1.WebServerOptions{GroupID: 1, HostID: 1, ServerName: "  "},
 			ConfigContextPos: apiv1.ConfigContextPos{Config: "nginx.conf"},
 		},
 		Confirm: true,
@@ -270,12 +280,208 @@ func TestWriteToolsRejectEmptyServerName(t *testing.T) {
 
 	_, err = factory.WebServerBinCMDs().Exec(ctx, mcpapiv1.BinCMDExecReq{
 		Options: apiv1.WebServerBinCMDExecRequest{
-			Args: []string{"nginx", "-t"},
+			WebServerOptions: apiv1.WebServerOptions{GroupID: 1, HostID: 1},
+			Args:             []string{"nginx", "-t"},
 		},
 		Confirm: true,
 	})
 	if !code.IsCode(err, code.ErrInvalidArgument) {
 		t.Fatalf("expected %d, got %v", code.ErrInvalidArgument, err)
+	}
+}
+
+// TestTargetedToolsRejectMissingTargetCoordinates verifies every targeted tool
+// refuses a call whose group, host or web server coordinate is missing, before
+// it reaches the store.
+func TestTargetedToolsRejectMissingTargetCoordinates(t *testing.T) {
+	factory, _, _ := newTestFactory(t)
+	ctx := authedContext()
+
+	entries := map[string]func(apiv1.WebServerOptions) error{
+		"config get text lines": func(target apiv1.WebServerOptions) error {
+			_, err := factory.WebServerConfigs().GetConfigTextLines(ctx,
+				mcpapiv1.GetConfigTextLinesReq{Options: target})
+			return err
+		},
+		"config get context text lines": func(target apiv1.WebServerOptions) error {
+			_, err := factory.WebServerConfigs().GetContextTextLines(ctx,
+				mcpapiv1.GetContextTextLinesReq{Options: apiv1.WebServerConfigTargetContextOptions{
+					WebServerOptions: target,
+				}})
+			return err
+		},
+		"config get": func(target apiv1.WebServerOptions) error {
+			_, err := factory.WebServerConfigs().GetConfig(ctx,
+				mcpapiv1.GetConfigReq{Options: target})
+			return err
+		},
+		"config get included": func(target apiv1.WebServerOptions) error {
+			_, err := factory.WebServerConfigs().GetIncludedConfigs(ctx,
+				mcpapiv1.GetIncludedConfigsReq{Options: apiv1.WebServerConfigTargetContextOptions{
+					WebServerOptions: target,
+				}})
+			return err
+		},
+		"config search context positions": func(target apiv1.WebServerOptions) error {
+			_, err := factory.WebServerConfigs().SearchContextPositions(ctx,
+				mcpapiv1.SearchContextPositionsReq{Options: apiv1.WebServerConfigContextPosSearchOptions{
+					WebServerOptions: target,
+				}})
+			return err
+		},
+		"statistics get proxy service info": func(target apiv1.WebServerOptions) error {
+			_, err := factory.WebServerStatistics().GetProxyServiceInfo(ctx,
+				mcpapiv1.GetProxyServiceInfoReq{Options: target})
+			return err
+		},
+		"statistics connectivity check": func(target apiv1.WebServerOptions) error {
+			_, err := factory.WebServerStatistics().ConnectivityCheckOfProxyService(ctx,
+				mcpapiv1.ConnectivityCheckReq{Options: apiv1.ConnectivityCheckOfProxiedServersRequestOptions{
+					WebServerOptions: target,
+				}})
+			return err
+		},
+		"statistics export": func(target apiv1.WebServerOptions) error {
+			_, err := factory.WebServerStatistics().ExportProxyServiceInfoToExcel(ctx,
+				mcpapiv1.ExportProxyServiceInfoReq{Options: target})
+			return err
+		},
+		"config insert with clone": func(target apiv1.WebServerOptions) error {
+			_, err := factory.WebServerConfigs().InsertWithClone(ctx,
+				mcpapiv1.InsertWithCloneReq{
+					Options: apiv1.WebServerConfigContextUpdateOptions[apiv1.CloneConfigContextMeta]{
+						WebServerOptions: target,
+					},
+					Confirm: true,
+				})
+			return err
+		},
+		"config insert with new": func(target apiv1.WebServerOptions) error {
+			_, err := factory.WebServerConfigs().InsertWithNew(ctx,
+				mcpapiv1.InsertWithNewReq{
+					Options: apiv1.WebServerConfigContextUpdateOptions[apiv1.NewConfigContextMeta]{
+						WebServerOptions: target,
+					},
+					Confirm: true,
+				})
+			return err
+		},
+		"config remove": func(target apiv1.WebServerOptions) error {
+			_, err := factory.WebServerConfigs().Remove(ctx,
+				mcpapiv1.RemoveReq{
+					Options: apiv1.WebServerConfigTargetContextOptions{
+						WebServerOptions: target,
+					},
+					Confirm: true,
+				})
+			return err
+		},
+		"config update": func(target apiv1.WebServerOptions) error {
+			_, err := factory.WebServerConfigs().UpdateConfig(ctx,
+				mcpapiv1.UpdateConfigReq{
+					Options: apiv1.WebServerConfigUpdateOptions{
+						WebServerOptions: target,
+					},
+					Confirm: true,
+				})
+			return err
+		},
+		"config modify context value": func(target apiv1.WebServerOptions) error {
+			_, err := factory.WebServerConfigs().ModifyContextValue(ctx,
+				mcpapiv1.ModifyContextValueReq{
+					Options: apiv1.WebServerConfigContextUpdateOptions[apiv1.NewConfigContextMeta]{
+						WebServerOptions: target,
+					},
+					Confirm: true,
+				})
+			return err
+		},
+		"config modify with clone": func(target apiv1.WebServerOptions) error {
+			_, err := factory.WebServerConfigs().ModifyWithClone(ctx,
+				mcpapiv1.ModifyWithCloneReq{
+					Options: apiv1.WebServerConfigContextUpdateOptions[apiv1.CloneConfigContextMeta]{
+						WebServerOptions: target,
+					},
+					Confirm: true,
+				})
+			return err
+		},
+		"config change enabled state": func(target apiv1.WebServerOptions) error {
+			_, err := factory.WebServerConfigs().ChangeContextEnabledState(ctx,
+				mcpapiv1.ChangeContextEnabledStateReq{
+					Options: apiv1.WebServerConfigContextUpdateOptions[apiv1.ConfigContextEnabledStateMeta]{
+						WebServerOptions: target,
+					},
+					Confirm: true,
+				})
+			return err
+		},
+		"config modify with new": func(target apiv1.WebServerOptions) error {
+			_, err := factory.WebServerConfigs().ModifyWithNew(ctx,
+				mcpapiv1.ModifyWithNewReq{
+					Options: apiv1.WebServerConfigContextUpdateOptions[apiv1.NewConfigContextMeta]{
+						WebServerOptions: target,
+					},
+					Confirm: true,
+				})
+			return err
+		},
+		"config move": func(target apiv1.WebServerOptions) error {
+			_, err := factory.WebServerConfigs().Move(ctx,
+				mcpapiv1.MoveReq{
+					Options: apiv1.WebServerConfigContextUpdateOptions[apiv1.CloneConfigContextMeta]{
+						WebServerOptions: target,
+					},
+					Confirm: true,
+				})
+			return err
+		},
+		"bin cmd exec": func(target apiv1.WebServerOptions) error {
+			_, err := factory.WebServerBinCMDs().Exec(ctx, mcpapiv1.BinCMDExecReq{
+				Options: apiv1.WebServerBinCMDExecRequest{
+					WebServerOptions: target,
+					Args:             []string{"nginx", "-t"},
+				},
+				Confirm: true,
+			})
+			return err
+		},
+	}
+
+	cases := []struct {
+		name    string
+		target  apiv1.WebServerOptions
+		wantMsg string
+	}{
+		{
+			"missing group id",
+			apiv1.WebServerOptions{HostID: 1, ServerName: "web-01"},
+			"group id must be greater than 0",
+		},
+		{
+			"missing host id",
+			apiv1.WebServerOptions{GroupID: 1, ServerName: "web-01"},
+			"host id must be greater than 0",
+		},
+		{
+			"missing server name",
+			apiv1.WebServerOptions{GroupID: 1, HostID: 1, ServerName: "  "},
+			"web server name must not be empty",
+		},
+	}
+
+	for entryName, call := range entries {
+		for _, tc := range cases {
+			t.Run(entryName+"/"+tc.name, func(t *testing.T) {
+				err := call(tc.target)
+				if !code.IsCode(err, code.ErrInvalidArgument) {
+					t.Fatalf("expected %d, got %v", code.ErrInvalidArgument, err)
+				}
+				if details := errorChainText(err); !strings.Contains(details, tc.wantMsg) {
+					t.Fatalf("expected the error chain to contain %q, got %q", tc.wantMsg, details)
+				}
+			})
+		}
 	}
 }
 
@@ -508,7 +714,7 @@ func TestGetConfigRejectsEmptyAnswer(t *testing.T) {
 		Return(nil, utilsV3.ConfigFingerprints(nil), nil)
 
 	_, err := factory.WebServerConfigs().GetConfig(authedContext(),
-		mcpapiv1.GetConfigReq{Options: apiv1.WebServerOptions{ServerName: "web-01"}})
+		mcpapiv1.GetConfigReq{Options: apiv1.WebServerOptions{GroupID: 1, HostID: 1, ServerName: "web-01"}})
 	if !code.IsCode(err, code.ErrBackendError) {
 		t.Fatalf("expected %d, got %v", code.ErrBackendError, err)
 	}
@@ -527,7 +733,7 @@ func TestGetConfigRendersTheParsedTree(t *testing.T) {
 		Return(stubNginxConfig{payload: payload}, fingerprints, nil)
 
 	resp, err := factory.WebServerConfigs().GetConfig(authedContext(),
-		mcpapiv1.GetConfigReq{Options: apiv1.WebServerOptions{ServerName: "web-01"}})
+		mcpapiv1.GetConfigReq{Options: apiv1.WebServerOptions{GroupID: 1, HostID: 1, ServerName: "web-01"}})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -564,7 +770,7 @@ func TestContextReadFillsMissingFingerprints(t *testing.T) {
 
 	resp, err := factory.WebServerConfigs().GetIncludedConfigs(authedContext(),
 		mcpapiv1.GetIncludedConfigsReq{Options: apiv1.WebServerConfigTargetContextOptions{
-			WebServerOptions: apiv1.WebServerOptions{ServerName: "web-01"},
+			WebServerOptions: apiv1.WebServerOptions{GroupID: 1, HostID: 1, ServerName: "web-01"},
 			ConfigContextPos: apiv1.ConfigContextPos{Config: "nginx.conf"},
 		}})
 	if err != nil {
@@ -594,7 +800,7 @@ func TestContextReadKeepsProvidedFingerprints(t *testing.T) {
 
 	resp, err := factory.WebServerConfigs().GetContextTextLines(authedContext(),
 		mcpapiv1.GetContextTextLinesReq{Options: apiv1.WebServerConfigTargetContextOptions{
-			WebServerOptions:     apiv1.WebServerOptions{ServerName: "web-01"},
+			WebServerOptions:     apiv1.WebServerOptions{GroupID: 1, HostID: 1, ServerName: "web-01"},
 			ConfigContextPos:     apiv1.ConfigContextPos{Config: "nginx.conf"},
 			OriginalFingerprints: provided,
 		}})
@@ -613,7 +819,7 @@ func TestContextReadRejectsEmptyConfigurationName(t *testing.T) {
 
 	_, err := factory.WebServerConfigs().GetIncludedConfigs(authedContext(),
 		mcpapiv1.GetIncludedConfigsReq{Options: apiv1.WebServerConfigTargetContextOptions{
-			WebServerOptions: apiv1.WebServerOptions{ServerName: "web-01"},
+			WebServerOptions: apiv1.WebServerOptions{GroupID: 1, HostID: 1, ServerName: "web-01"},
 		}})
 	if !code.IsCode(err, code.ErrInvalidArgument) {
 		t.Fatalf("expected %d, got %v", code.ErrInvalidArgument, err)
@@ -632,7 +838,7 @@ func TestEnsureFingerprintsPropagatesTheReadError(t *testing.T) {
 
 	_, err := factory.WebServerConfigs().GetIncludedConfigs(authedContext(),
 		mcpapiv1.GetIncludedConfigsReq{Options: apiv1.WebServerConfigTargetContextOptions{
-			WebServerOptions: apiv1.WebServerOptions{ServerName: "web-01"},
+			WebServerOptions: apiv1.WebServerOptions{GroupID: 1, HostID: 1, ServerName: "web-01"},
 			ConfigContextPos: apiv1.ConfigContextPos{Config: "nginx.conf"},
 		}})
 	if !errors.Is(err, boom) {
@@ -647,7 +853,7 @@ func TestSearchContextPositionsRequiresKeywords(t *testing.T) {
 
 	_, err := factory.WebServerConfigs().SearchContextPositions(authedContext(),
 		mcpapiv1.SearchContextPositionsReq{Options: apiv1.WebServerConfigContextPosSearchOptions{
-			WebServerOptions: apiv1.WebServerOptions{ServerName: "web-01"},
+			WebServerOptions: apiv1.WebServerOptions{GroupID: 1, HostID: 1, ServerName: "web-01"},
 		}})
 	if !code.IsCode(err, code.ErrInvalidArgument) {
 		t.Fatalf("expected %d, got %v", code.ErrInvalidArgument, err)
@@ -657,7 +863,7 @@ func TestSearchContextPositionsRequiresKeywords(t *testing.T) {
 // TestConfigurationWritesReportTheAppliedOperation verifies every write
 // reaches its store method and answers the operation it applied.
 func TestConfigurationWritesReportTheAppliedOperation(t *testing.T) {
-	serverTarget := apiv1.WebServerOptions{ServerName: "web-01"}
+	serverTarget := apiv1.WebServerOptions{GroupID: 1, HostID: 1, ServerName: "web-01"}
 	fingerprints := utilsV3.ConfigFingerprints{"nginx.conf": "fp-1"}
 
 	newContextOptions := func() apiv1.WebServerConfigContextUpdateOptions[apiv1.NewConfigContextMeta] {
@@ -833,7 +1039,7 @@ func TestConfigurationWritePropagatesStoreErrors(t *testing.T) {
 
 	resp, err := factory.WebServerConfigs().Remove(authedContext(), mcpapiv1.RemoveReq{
 		Options: apiv1.WebServerConfigTargetContextOptions{
-			WebServerOptions: apiv1.WebServerOptions{ServerName: "web-01"},
+			WebServerOptions: apiv1.WebServerOptions{GroupID: 1, HostID: 1, ServerName: "web-01"},
 			ConfigContextPos: apiv1.ConfigContextPos{Config: "nginx.conf"},
 		},
 		Confirm: true,
@@ -864,7 +1070,7 @@ func TestUpdateConfigValidatesTheDocument(t *testing.T) {
 
 			_, err := factory.WebServerConfigs().UpdateConfig(authedContext(), mcpapiv1.UpdateConfigReq{
 				Options: apiv1.WebServerConfigUpdateOptions{
-					WebServerOptions:     apiv1.WebServerOptions{ServerName: "web-01"},
+					WebServerOptions:     apiv1.WebServerOptions{GroupID: 1, HostID: 1, ServerName: "web-01"},
 					Data:                 tc.data,
 					OriginalFingerprints: tc.fingerprints,
 				},
@@ -894,7 +1100,7 @@ func TestGetProxyServiceInfoPassesTheItems(t *testing.T) {
 	statistics.EXPECT().GetProxyServiceInfo(gomock.Any(), gomock.Any()).Return(infos, nil)
 
 	resp, err := factory.WebServerStatistics().GetProxyServiceInfo(authedContext(),
-		mcpapiv1.GetProxyServiceInfoReq{Options: apiv1.WebServerOptions{ServerName: "web-01"}})
+		mcpapiv1.GetProxyServiceInfoReq{Options: apiv1.WebServerOptions{GroupID: 1, HostID: 1, ServerName: "web-01"}})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -917,7 +1123,7 @@ func TestConnectivityCheckValidatesTheTarget(t *testing.T) {
 
 	_, err := factory.WebServerStatistics().ConnectivityCheckOfProxyService(authedContext(),
 		mcpapiv1.ConnectivityCheckReq{Options: apiv1.ConnectivityCheckOfProxiedServersRequestOptions{
-			WebServerOptions: apiv1.WebServerOptions{ServerName: "web-01"},
+			WebServerOptions: apiv1.WebServerOptions{GroupID: 1, HostID: 1, ServerName: "web-01"},
 		}})
 	if !code.IsCode(err, code.ErrInvalidArgument) {
 		t.Fatalf("expected %d, got %v", code.ErrInvalidArgument, err)
@@ -944,7 +1150,7 @@ func TestConnectivityCheckPassesTheProbe(t *testing.T) {
 
 	resp, err := factory.WebServerStatistics().ConnectivityCheckOfProxyService(authedContext(),
 		mcpapiv1.ConnectivityCheckReq{Options: apiv1.ConnectivityCheckOfProxiedServersRequestOptions{
-			WebServerOptions: apiv1.WebServerOptions{ServerName: "web-01"},
+			WebServerOptions: apiv1.WebServerOptions{GroupID: 1, HostID: 1, ServerName: "web-01"},
 			ConfigContextPos: apiv1.ConfigContextPos{Config: "nginx.conf"},
 		}})
 	if err != nil {
@@ -966,7 +1172,7 @@ func TestExportProxyServiceInfoToExcel(t *testing.T) {
 			Return([]byte(nil), nil)
 
 		_, err := factory.WebServerStatistics().ExportProxyServiceInfoToExcel(authedContext(),
-			mcpapiv1.ExportProxyServiceInfoReq{Options: apiv1.WebServerOptions{ServerName: "web-01"}})
+			mcpapiv1.ExportProxyServiceInfoReq{Options: apiv1.WebServerOptions{GroupID: 1, HostID: 1, ServerName: "web-01"}})
 		if !code.IsCode(err, code.ErrBackendError) {
 			t.Fatalf("expected %d, got %v", code.ErrBackendError, err)
 		}
@@ -981,7 +1187,7 @@ func TestExportProxyServiceInfoToExcel(t *testing.T) {
 			Return(workbook, nil)
 
 		resp, err := factory.WebServerStatistics().ExportProxyServiceInfoToExcel(authedContext(),
-			mcpapiv1.ExportProxyServiceInfoReq{Options: apiv1.WebServerOptions{ServerName: "web-01"}})
+			mcpapiv1.ExportProxyServiceInfoReq{Options: apiv1.WebServerOptions{GroupID: 1, HostID: 1, ServerName: "web-01"}})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -1003,7 +1209,7 @@ func TestExportProxyServiceInfoToExcel(t *testing.T) {
 			Return(nil, boom)
 
 		_, err := factory.WebServerStatistics().ExportProxyServiceInfoToExcel(authedContext(),
-			mcpapiv1.ExportProxyServiceInfoReq{Options: apiv1.WebServerOptions{ServerName: "web-01"}})
+			mcpapiv1.ExportProxyServiceInfoReq{Options: apiv1.WebServerOptions{GroupID: 1, HostID: 1, ServerName: "web-01"}})
 		if !errors.Is(err, boom) {
 			t.Fatalf("expected the backend error, got %v", err)
 		}
@@ -1030,7 +1236,7 @@ func TestBinCMDExecMapsTheAnswer(t *testing.T) {
 
 	resp, err := factory.WebServerBinCMDs().Exec(authedContext(), mcpapiv1.BinCMDExecReq{
 		Options: apiv1.WebServerBinCMDExecRequest{
-			WebServerOptions: apiv1.WebServerOptions{ServerName: "web-01"},
+			WebServerOptions: apiv1.WebServerOptions{GroupID: 1, HostID: 1, ServerName: "web-01"},
 			Args:             []string{"nginx", "-t"},
 		},
 		Confirm: true,
@@ -1051,7 +1257,7 @@ func TestBinCMDExecRejectsEmptyArguments(t *testing.T) {
 
 	_, err := factory.WebServerBinCMDs().Exec(authedContext(), mcpapiv1.BinCMDExecReq{
 		Options: apiv1.WebServerBinCMDExecRequest{
-			WebServerOptions: apiv1.WebServerOptions{ServerName: "web-01"},
+			WebServerOptions: apiv1.WebServerOptions{GroupID: 1, HostID: 1, ServerName: "web-01"},
 		},
 		Confirm: true,
 	})
@@ -1070,7 +1276,7 @@ func TestBinCMDExecRejectsEmptyBackendAnswer(t *testing.T) {
 
 	_, err := factory.WebServerBinCMDs().Exec(authedContext(), mcpapiv1.BinCMDExecReq{
 		Options: apiv1.WebServerBinCMDExecRequest{
-			WebServerOptions: apiv1.WebServerOptions{ServerName: "web-01"},
+			WebServerOptions: apiv1.WebServerOptions{GroupID: 1, HostID: 1, ServerName: "web-01"},
 			Args:             []string{"nginx", "-t"},
 		},
 		Confirm: true,
@@ -1092,7 +1298,7 @@ func TestBinCMDExecPropagatesStoreError(t *testing.T) {
 
 	_, err := factory.WebServerBinCMDs().Exec(authedContext(), mcpapiv1.BinCMDExecReq{
 		Options: apiv1.WebServerBinCMDExecRequest{
-			WebServerOptions: apiv1.WebServerOptions{ServerName: "web-01"},
+			WebServerOptions: apiv1.WebServerOptions{GroupID: 1, HostID: 1, ServerName: "web-01"},
 			Args:             []string{"nginx", "-t"},
 		},
 		Confirm: true,
