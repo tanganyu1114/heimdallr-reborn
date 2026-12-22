@@ -8,7 +8,7 @@
 
 | Skill | 版本 | 入口 | 主题 | 适用场景 |
 |---|---|---|---|---|
-| `heimdallr-mcp-ops` | `0.3.2` | [`heimdallr-mcp-ops/SKILL.md`](heimdallr-mcp-ops/SKILL.md) | hmdr_mcp 通用编排协议、核心概念、能力路由、安全规则与可视化展示规范（配置文件全量展示、配置上下文双视图） | 通过 MCP 客户端连接 hmdr_mcp 的外部 agent |
+| `heimdallr-mcp-ops` | `0.4.2` | [`heimdallr-mcp-ops/SKILL.md`](heimdallr-mcp-ops/SKILL.md) | hmdr_mcp 通用编排协议、核心概念、能力路由、安全规则与可视化展示规范（配置文件全量展示、配置上下文双视图） | 通过 MCP 客户端连接 hmdr_mcp 的外部 agent |
 | ↳ reference | — | [`heimdallr-mcp-ops/references/conf-view.md`](heimdallr-mcp-ops/references/conf-view.md) | 配置文件展示（对应 `hmdr_conf`）：递归、只读、全量展示 nginx 原生序列化配置文本，非配置结构树 | 整份原生配置文本的全量只读查看 |
 | ↳ reference | — | [`heimdallr-mcp-ops/references/conf-struct.md`](heimdallr-mcp-ops/references/conf-struct.md) | 配置结构展示与配置编辑（对应 `hmdr_conf_struct` 只读/读写模式、编辑页与重载按钮） | 结构化只读查看（配置树、搜索、include、上下文文本、双视图）、启停、编辑、删除、移动/克隆、新建/覆盖、整份替换、重载 |
 | ↳ reference | — | [`heimdallr-mcp-ops/references/statistics.md`](heimdallr-mcp-ops/references/statistics.md) | 代理统计与连通性检查（对应 `hmdr_statistics`） | 查询代理服务清单、行级连通性检查、导出工作簿 |

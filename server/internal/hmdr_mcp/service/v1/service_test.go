@@ -860,6 +860,23 @@ func TestSearchContextPositionsRequiresKeywords(t *testing.T) {
 	}
 }
 
+// TestSearchContextPositionsRequiresStartingPositions verifies the search tool
+// names at least one starting position.
+func TestSearchContextPositionsRequiresStartingPositions(t *testing.T) {
+	factory, _, _ := newTestFactory(t)
+
+	_, err := factory.WebServerConfigs().SearchContextPositions(authedContext(),
+		mcpapiv1.SearchContextPositionsReq{Options: apiv1.WebServerConfigContextPosSearchOptions{
+			WebServerOptions: apiv1.WebServerOptions{GroupID: 1, HostID: 1, ServerName: "web-01"},
+			SearchKeywordsMeta: apiv1.SearchKeywordsMeta{
+				Keywords: "proxy_pass",
+			},
+		}})
+	if !code.IsCode(err, code.ErrInvalidArgument) {
+		t.Fatalf("expected %d, got %v", code.ErrInvalidArgument, err)
+	}
+}
+
 // TestConfigurationWritesReportTheAppliedOperation verifies every write
 // reaches its store method and answers the operation it applied.
 func TestConfigurationWritesReportTheAppliedOperation(t *testing.T) {

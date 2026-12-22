@@ -83,7 +83,7 @@ type WebServerMetaView struct {
 // ContextPositionView points at one context of one configuration file.
 type ContextPositionView struct {
 	Config         string `json:"config" jsonschema:"the configuration file the context is in\n\n中文：上下文所在的配置文件"`
-	ContextPosPath []int  `json:"context-pos-path" jsonschema:"the index path of the context through the levels of the file, an empty list is the file itself\n\n中文：上下文在文件各层级中的索引路径，空数组表示文件本身"`
+	ContextPosPath []int  `json:"context-pos-path" jsonschema:"the index path of the proxy_pass context through the levels of the file; it is non-empty and identifies the proxy_pass context, pass it as context_pos_path to web_server_statistics_connectivity_check\n\n中文：proxy_pass 上下文在文件各层级中的索引路径；不会为空，标识该 proxy_pass 上下文，可作为 context_pos_path 传给 web_server_statistics_connectivity_check"`
 }
 
 // ProxyServiceInfoView is one proxied service of a web server.

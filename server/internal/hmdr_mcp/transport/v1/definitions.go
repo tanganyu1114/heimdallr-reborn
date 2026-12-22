@@ -144,7 +144,7 @@ func toolDefinitions() []toolDefinition {
 			"Delete one context. Requires confirm=true.\n\n中文：删除一个上下文。需要 confirm=true。",
 			false, handlerv1.WebServerConfigRemove),
 		writeTool(ToolWebServerConfigUpdateConfig,
-			"Replace the whole configuration of one web server with nginx text. Requires confirm=true.\n\n中文：使用 nginx 文本替换一台 Web 服务器的整份配置。需要 confirm=true。",
+			"Replace the whole configuration of one web server with a JSON configuration tree. Requires confirm=true.\n\n中文：使用 JSON 配置树替换一台 Web 服务器的整份配置。需要 confirm=true。",
 			false, handlerv1.WebServerConfigUpdateConfig),
 		writeToolWithSchema(ToolWebServerConfigModifyContextValue,
 			"Rewrite the value of one context. Requires confirm=true.\n\n中文：改写一个上下文的值。需要 confirm=true。",

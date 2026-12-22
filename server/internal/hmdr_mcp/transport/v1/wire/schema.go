@@ -50,7 +50,7 @@ func NewContextToolInputSchema() *jsonschema.Schema {
 					},
 					"context_pos_path": {
 						Type:        "array",
-						Description: "the index of the context at each level of the file, empty for the file itself\n\n中文：上下文在文件各层级中的索引路径，空数组表示文件本身",
+						Description: "the index of the context at each level of the file, it must not be empty\n\n中文：上下文在文件各层级中的索引路径，不能为空数组",
 						Items:       &jsonschema.Schema{Type: "integer"},
 					},
 				},

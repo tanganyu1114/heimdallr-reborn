@@ -38,7 +38,7 @@
 | `proxy-protocol` | string | 代理目标协议：`TCP`、`UDP` 或 `TCP/UDP` |
 | `proxy-address` | ProxiedAddressView[] | 代理目标解析出的地址列表 |
 | `proxy-service-comment` | string | 描述该服务的注释 |
-| `context-pos` | object | `{"config": "<文件>", "context-pos-path": [<索引路径>]}`，proxy_pass 在配置中的位置 |
+| `context-pos` | object | `{"config": "<文件>", "context-pos-path": [<索引路径>]}`，proxy_pass 在配置中的位置；`context-pos-path` 非空，始终指向 `proxy_pass` 上下文，可作为 `context_pos_path` 传给 `web_server_statistics_connectivity_check` |
 
 `ProxiedAddressView`：`domain-name`（string）、`port`（uint16）、`sockets`（SocketView[]）、`resolve-err`（ResolveErrorView，可为空/省略）。
 `SocketView`：`ipv4`（string）、`port`（uint16）、`tcp-connectivity`（int）、`udp-connectivity`（int）。
@@ -87,7 +87,7 @@ context-pos["context-pos-path"] -> context_pos_path
 |---|---|---|---|---|---|---|---|
 | 1 | web-a:8080 | /api | - | TCP | http://upstream-api | 待检查 | `nginx.conf` `[8,12,0]` |
 
-说明：`if-condition` 为空时显示 `-`；`context-pos` 展示 `config` 与 `context-pos-path`，传给 `web_server_statistics_connectivity_check` 前按上文“位置字段映射”转换。
+说明：`if-condition` 为空时显示 `-`；`context-pos` 展示 `config` 与 `context-pos-path`（后者非空，指向 `proxy_pass` 上下文），传给 `web_server_statistics_connectivity_check` 前按上文“位置字段映射”转换。
 
 ### 连通性检查结果
 
@@ -129,7 +129,7 @@ flowchart LR
 
 ### web_server_statistics_connectivity_check
 
-- 入参：目标三元组 + `config`（string，必填，来自 `context-pos.config`）+ `context_pos_path`（int[]，必填，来自 `context-pos["context-pos-path"]`；空数组 `[]` 表示文件根，字段不可省略，缺失会在 MCP schema 层以 `InvalidParams` `-32602` 被拒绝）。
+- 入参：目标三元组 + `config`（string，必填，来自 `context-pos.config`）+ `context_pos_path`（int[]，必填，来自 `context-pos["context-pos-path"]`；必须指向 `proxy_pass` 上下文，空数组 `[]` 会解析到文件根并因类型不匹配而失败；字段不可省略，缺失会在 MCP schema 层以 `InvalidParams` `-32602` 被拒绝）。
 - 出参：`{"info": ProxyServiceInfoView}`（被探测的服务，`proxy-address` 中携带最新连通性状态）。
 - `_meta`：`server`、`cached`、`stale`、`checked-at`（含义见“缓存与 `_meta`”）。
 

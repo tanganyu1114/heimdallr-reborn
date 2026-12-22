@@ -14,5 +14,5 @@ type WebServerTarget struct {
 // ContextPos points at one context of one configuration file.
 type ContextPos struct {
 	Config         string `json:"config" jsonschema:"the configuration file the context lives in, for example nginx.conf\n\n中文：上下文所在的配置文件，例如 nginx.conf"`
-	ContextPosPath []int  `json:"context_pos_path" jsonschema:"the index of the context at each level of the file, empty for the file itself\n\n中文：上下文在文件各层级中的索引路径，空数组表示文件本身"`
+	ContextPosPath []int  `json:"context_pos_path" jsonschema:"the index of the context at each level of the file; an empty array refers to the file root, while writes reject an empty path (except changing enabled state)\n\n中文：上下文在文件各层级中的索引路径；空数组表示文件根，写工具拒绝空路径（启停状态切换除外）"`
 }

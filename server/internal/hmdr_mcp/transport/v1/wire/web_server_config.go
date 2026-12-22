@@ -73,8 +73,8 @@ type SearchContextPositionsRequest struct {
 	WebServerTarget
 	Keywords             string            `json:"keywords" jsonschema:"the text to look for\n\n中文：要查找的文本"`
 	IsRegexpRule         bool              `json:"is_regexp_rule,omitempty" jsonschema:"whether keywords is a regular expression\n\n中文：keywords 是否为正则表达式"`
-	IsOnlyInCurrent      bool              `json:"is_only_in_current,omitempty" jsonschema:"whether only the starting positions are searched, not their children\n\n中文：是否只搜索起始位置本身而不搜索其子节点"`
-	StartingPositionList []ContextPos      `json:"starting_position_list,omitempty" jsonschema:"the positions the search starts at, empty to search the whole configuration\n\n中文：搜索的起始位置列表，为空时搜索整份配置"`
+	IsOnlyInCurrent      bool              `json:"is_only_in_current,omitempty" jsonschema:"whether to search only the current configuration file without entering the files it includes\n\n中文：是否仅在当前配置文件内搜索，不进入被 include 引入的配置文件"`
+	StartingPositionList []ContextPos      `json:"starting_position_list" jsonschema:"the positions the search starts at, at least one position is required; the search descends from the children of each position, and an empty context_pos_path starts from the children of the configuration file root\n\n中文：搜索的起始位置列表，至少需要一个起始位置；搜索从各起始位置的子节点向下级联，context_pos_path 为空数组时从配置文件根的子节点开始搜索"`
 	OriginalFingerprints map[string]string `json:"original_fingerprints,omitempty" jsonschema:"the fingerprints web_server_config_get returned; omit them to read the current configuration\n\n中文：web_server_config_get 返回的指纹；省略时读取当前配置"`
 }
 

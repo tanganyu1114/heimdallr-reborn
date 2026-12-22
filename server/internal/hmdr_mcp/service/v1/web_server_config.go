@@ -114,6 +114,10 @@ func (s *webServerConfigService) SearchContextPositions(
 	if req.Options.Keywords == "" {
 		return mcpapiv1.SearchContextPositionsResp{}, invalidArgument("the search keywords must not be empty")
 	}
+	if len(req.Options.StartingPositionList) == 0 {
+		return mcpapiv1.SearchContextPositionsResp{}, invalidArgument(
+			"the starting position list must not be empty, read the configuration tree first")
+	}
 	if err := s.ensureFingerprints(ctx, req.Options.WebServerOptions,
 		&req.Options.OriginalFingerprints); err != nil {
 		return mcpapiv1.SearchContextPositionsResp{}, err

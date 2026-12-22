@@ -61,9 +61,9 @@
 ### 上下文位置（position）
 
 - `position` = `{"config": "<配置文件名>", "context_pos_path": [<索引路径>]}`；`config` 与 `context_pos_path` 均为必填字段，缺任一项会在 MCP schema 层以协议级 `InvalidParams`（`-32602`）被拒绝。
-- `context_pos_path` 是节点在每层 `params` 中的下标序列；字段必填、不可省略，空数组 `[]` 表示文件/上下文根。
+- `context_pos_path` 是节点在每层 `params` 中的下标序列；字段必填、不可省略。上下文文本读取与搜索起始位置中，空数组 `[]` 表示文件根；写工具要求非空路径（`web_server_config_change_enabled_state` 除外），传入空数组会被后端拒绝。
 - 例：`params[8].params[12].params[0]` 对应 `context_pos_path: [8, 12, 0]`。
-- `position`、`moved_context`、`clone_context` 以及 `starting_position_list[]` 中的每个位置对象都遵循同一 `{config, context_pos_path}` 必填规则；`config` 为空字符串会被服务端拒绝（`140201`，提示先读取配置树）。
+- `position`、`moved_context`、`clone_context` 以及 `starting_position_list[]` 中的每个位置对象都遵循同一 `{config, context_pos_path}` 必填规则；`config` 不能为空字符串：上下文读工具与多数写工具在服务层以 `140201` 拒绝，其余位置对象由后端按配置文件名解析时拒绝。
 
 ### 可编辑值类型（isCtxWithValue）
 
@@ -74,7 +74,7 @@
 - 来源：`web_server_config_get` 响应的 `original-fingerprints`（`map[string]string`）。
 - 写请求字段名为 `original_fingerprints`，必须原样回传最近一次 `web_server_config_get` 的映射；后端据此拒绝覆盖调用方未见过的并发变更。
 - 每次写成功后指纹会变化：必须重新 `web_server_config_get` 取新树与新指纹，后续写入一律使用新指纹。
-- `web_server_config_update_config` 的 `original_fingerprints` 与 `data` 均为必填，任一为空会被拒绝（`140201`）。
+- `web_server_config_update_config` 的 `original_fingerprints` 与 `data` 均为必填，任一为空会被拒绝（`140201`）；`data` 是整份配置树的 JSON 字符串，结构与 `web_server_config_get` 返回的 `config` 相同，不是 nginx 文本。
 
 ### 确认（confirm）与写响应
 
@@ -171,7 +171,7 @@
 ### 配置详情（Nginx 配置文本）视图展示规则
 
 - 使用 fenced `nginx` 代码块展示 `web_server_config_get_context_text_lines` 返回的 `lines`，保留原文缩进；代码块上方标注 `config` 与 `context_pos_path`。
-- 未选中节点时使用当前配置文件根（`context_pos_path` 传 `[]`，语义为文件本身）；本视图仅展示选中上下文或当前文件根的文本，不展示整份原生配置文件全量数据。
+- 未选中节点时使用当前配置文件根（`context_pos_path` 传 `[]`，语义为文件根）；本视图仅展示选中上下文或当前文件根的文本，不展示整份原生配置文件全量数据。
 - 切换视图保持同一目标三元组与选中位置，不改变写流程的确认与指纹要求；长文本截断并注明总行数或截断说明，提示限定上下文/搜索下钻。
 
 模板示意：代码块上方标注 `config` 与 `context_pos_path`：
@@ -234,9 +234,9 @@ config: nginx.conf  [context_pos_path: []]
 | 工具 | 入参 | 出参 |
 |---|---|---|
 | `web_server_config_get` | 目标三元组（`group_id`、`host_id`、`server_name` 必填） | `{"config": <bifrost 解析树 JSON>, "original-fingerprints": {"<文件>": "<指纹>"}}`；`config` 为空配置时服务端返回后端错误（`140401`） |
-| `web_server_config_get_context_text_lines` | 目标三元组 + `config`（必填）+ `context_pos_path`（必填，空数组 `[]` 表示文件本身）+ `original_fingerprints`（可选，省略时读取当前配置） | `{"lines": "<该上下文的文本>"}` |
-| `web_server_config_get_included` | 目标三元组 + `config`（必填）+ `context_pos_path`（必填，空数组 `[]` 表示文件/上下文根）+ `original_fingerprints`（可选） | `{"paths": ["<include 引入的配置文件路径>", ...]}` |
-| `web_server_config_search_context_positions` | 目标三元组 + `keywords`（必填，非空字符串）+ `is_regexp_rule`（可选，`keywords` 是否为正则）+ `is_only_in_current`（可选，是否只搜索起始位置本身而不搜索其子节点）+ `starting_position_list`（可选，`[{config, context_pos_path}]`，列表元素中的 `config` 与 `context_pos_path` 均必填；为空时搜索整份配置）+ `original_fingerprints`（可选） | `{"positions": [{"config": "<文件>", "context_pos_path": [<索引路径>]}, ...]}` |
+| `web_server_config_get_context_text_lines` | 目标三元组 + `config`（必填）+ `context_pos_path`（必填，空数组 `[]` 表示文件根）+ `original_fingerprints`（可选，省略时读取当前配置） | `{"lines": "<该上下文的文本>"}` |
+| `web_server_config_get_included` | 目标三元组 + `config`（必填）+ `context_pos_path`（必填，必须指向 `include` 上下文；传空数组会解析到文件根并因类型不是 include 而失败）+ `original_fingerprints`（可选） | `{"paths": ["<include 引入的配置文件路径>", ...]}` |
+| `web_server_config_search_context_positions` | 目标三元组 + `keywords`（必填，非空字符串）+ `is_regexp_rule`（可选，`keywords` 是否为正则）+ `is_only_in_current`（可选，是否仅在当前配置文件内搜索、不沿 include 进入被引入的配置文件）+ `starting_position_list`（必填且非空，`[{config, context_pos_path}]`，列表元素中的 `config` 与 `context_pos_path` 均必填，缺失字段会被 schema 拒绝、空列表由服务端以 `140201` 拒绝；搜索从各起始位置的子节点向下级联，传 `{config: "<文件名>", context_pos_path: []}` 的文件根位置可搜索整份配置文件）+ `original_fingerprints`（可选） | `{"positions": [{"config": "<文件>", "context_pos_path": [<索引路径>]}, ...]}` |
 
 以上 4 个工具均为既有只读工具（`Group=read`），只读语义与 `original_fingerprints` 规则见上文“只读语义边界”。
 
@@ -247,7 +247,7 @@ config: nginx.conf  [context_pos_path: []]
 | `group_id` | integer | 是 | 分组 id，非 0，来自 `web_server_config_get_options` |
 | `host_id` | integer | 是 | 主机 id，非 0 |
 | `server_name` | string | 是 | 目标 Web 服务器 server 名，非空 |
-| `position` | object | 是（`update_config` 除外） | `{config（必填）, context_pos_path（必填，空数组 [] 表示文件/上下文根）}` |
+| `position` | object | 是（`update_config` 除外） | `{config（必填，非空）, context_pos_path（必填；写工具要求非空路径，空数组 [] 仅 web_server_config_change_enabled_state 可用，表示文件根）}` |
 | `original_fingerprints` | object(string→string) | 是 | `web_server_config_get` 返回的指纹映射 |
 | `confirm` | boolean | 运行时必须 `true` | `methods.require-confirm=true` 时缺省或 false 返回 `140202` |
 
@@ -263,7 +263,7 @@ config: nginx.conf  [context_pos_path: []]
 | `web_server_config_modify_with_clone` | `position`、`clone_context`、`disable_the_target`（可选） | `WriteResponse`（operation `modify-with-clone`） |
 | `web_server_config_insert_with_new` | `position`、`new_context`、`disable_the_target`（可选） | `WriteResponse`（operation `insert-with-new`） |
 | `web_server_config_modify_with_new` | `position`、`new_context`、`disable_the_target`（可选） | `WriteResponse`（operation `modify-with-new`） |
-| `web_server_config_update_config` | `data`（整份 nginx 文本，必填）、`original_fingerprints`（必填） | `WriteResponse`（operation `update-config`） |
+| `web_server_config_update_config` | `data`（整份配置树的 JSON 字符串，必填；结构与 `web_server_config_get` 返回的 `config` 一致）、`original_fingerprints`（必填） | `WriteResponse`（operation `update-config`） |
 | `web_server_bin_cmd_exec` | `args`（string[]，必填非空）、`confirm` | `{"successful": bool, "stdout": string, "stderr": string}` |
 
 ### new_context（递归结构）
@@ -604,14 +604,14 @@ config: nginx.conf  [context_pos_path: []]
     "group_id": 1,
     "host_id": 2,
     "server_name": "web-a",
-    "data": "user nginx;\nworker_processes 1;\n...",
+    "data": "{\"main-config\":\"nginx.conf\",\"configs\":{\"nginx.conf\":{\"enabled\":true,\"context-type\":\"config\",\"value\":\"nginx.conf\",\"params\":[]}}}",
     "original_fingerprints": { "nginx.conf": "<指纹>" },
     "confirm": true
   }
 }
 ```
 
-预期返回中 `operation` 为 `update-config`。仅在用户明确要求全量替换且已阅读完整现状、知晓风险时使用；`data` 会替换解析该服务器时所用的文件集合，应先用 `web_server_config_get_text_lines` 备份当前文本（整份原生文本读取说明见 [conf-view](conf-view.md)）。
+预期返回中 `operation` 为 `update-config`。仅在用户明确要求全量替换且已阅读完整现状、知晓风险时使用；`data` 是整份配置树的 JSON 字符串（字段结构与 `web_server_config_get` 返回的 `config` 一致，后端按 JSON 解析，不是 nginx 文本），会替换解析该服务器时所用的文件集合；应先用 `web_server_config_get` 读取现有结构树作为修改基础，并用 `web_server_config_get_text_lines` 备份当前文本（整份原生文本读取说明见 [conf-view](conf-view.md)）。
 
 ### 配置重载
 
@@ -653,13 +653,13 @@ config: nginx.conf  [context_pos_path: []]
 ## 失败回退与降级
 
 - **只读失败（`IsError`）**：读取 `_meta["error-code"]`、`error-namespace` 与 content 中的原因链定位问题。
-- **只读入参错误（`140201`）**：目标三元组错误按 SKILL.md“目标三元组”修正；`the configuration file name must not be empty, use the read tools to list the configuration tree first` → 先 `web_server_config_get` 取文件与配置树；`the search keywords must not be empty` → 补非空关键字后重试。
+- **只读入参错误（`140201`）**：目标三元组错误按 SKILL.md“目标三元组”修正；`the configuration file name must not be empty, use the read tools to list the configuration tree first` → 先 `web_server_config_get` 取文件与配置树；`the search keywords must not be empty` → 补非空关键字后重试；`the starting position list must not be empty, read the configuration tree first` → 至少传入一个起始位置（搜索整份配置文件时传文件根位置 `{config, context_pos_path: []}`）后重试。
 - **配置变化/指纹失效/冲突**：重新 `web_server_config_get` 取最新配置树与 `original-fingerprints`，基于新树重新定位；写操作需向用户说明“配置已变化”并重新征求确认；上下文读工具可省略指纹，显式传入时须使用最新指纹。
 - **目标不存在**：重新 `web_server_config_get_options`（或读取 `heimdallr://web-servers`）刷新目标。
 - **读工具不在 `tools/list`**：说明当前部署未开启读能力（`methods.read-enabled=false`）或被白名单裁剪，不重复调用。
 - **未确认（`140202`）**：不要在未征得用户同意前直接补 `confirm: true`；先向用户说明变更内容并取得确认，再携带 `confirm: true` 重新调用。
 - **位置非法/目标不存在（`140201`）**：重新读取配置树定位新的 `context_pos_path`；若节点已被他人删除，向用户报告并停止。
-- **schema 拒绝**：若缺少必填字段（`group_id`、`host_id`、`server_name`、`config`、`context_pos_path` 等）或传了未声明字段（如给 `new_context` 传 kebab-case 字段名），会被协议/schema 校验以 `InvalidParams`（`-32602`）拒绝；对照本文件与 `tools_contract.json` 修正后重试。
+- **schema 拒绝**：若缺少必填字段（`group_id`、`host_id`、`server_name`、`keywords`、`starting_position_list`、`config`、`context_pos_path` 等）或传了未声明字段（如给 `new_context` 传 kebab-case 字段名），会被协议/schema 校验以 `InvalidParams`（`-32602`）拒绝；对照本文件与 `tools_contract.json` 修正后重试。
 - **写入开关未启用（工具不在 `tools/list`）**：说明当前部署未开放写能力，不得反复调用或伪造写入结果；提示管理员配置 `methods.write-enabled`。
 - **重载高权限未启用/重载失败**：高权限未启用时按“配置重载”说明降级；若命令执行返回 `successful: false`，把 `stderr` 原文报告给用户，不修改配置掩盖失败。
 - **`retryable=true` 的错误**：按 SKILL.md“错误帧”的重试规则处理；仍失败则报告错误帧内容（`error-code`、`error-reference`、原因链）。
@@ -684,6 +684,6 @@ config: nginx.conf  [context_pos_path: []]
 
 - **保留原注释与禁用节点**：修改或删除前注意目标位置是否携带注释或处于禁用状态；不要误删相邻注释节点。
 - **一次一写**：每完成一次写就重读、核对、更新指纹，避免连续写导致指纹过期与定位漂移。
-- **谨慎整份替换**：`web_server_config_update_config` 会覆盖整份配置，前端页面未封装该能力；仅在用户明确要求且已说明风险时使用。
+- **谨慎整份替换**：`web_server_config_update_config` 的 `data` 需传配置树 JSON（不是 nginx 文本），会覆盖整份配置，前端页面未封装该能力；仅在用户明确要求且已说明风险时使用。
 - **include 目标谨慎**：修改 include 引入文件中的节点前，先用 `web_server_config_get_included` 查看 `paths[]`，并结合搜索响应的 `positions[].config` 与当前配置树确认文件归属，据实指定 `config`，避免改错配置文件。
 - **配置写入不会自动生效**：需要 reload 才生效；写入成功但未重载前，运行中的 nginx 仍按旧配置工作。

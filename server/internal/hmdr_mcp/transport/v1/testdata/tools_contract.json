@@ -607,7 +607,7 @@
               "type": "string"
             },
             "context_pos_path": {
-              "description": "the index of the context at each level of the file, empty for the file itself\n\n中文：上下文在文件各层级中的索引路径，空数组表示文件本身",
+              "description": "the index of the context at each level of the file; an empty array refers to the file root, while writes reject an empty path (except changing enabled state)\n\n中文：上下文在文件各层级中的索引路径；空数组表示文件根，写工具拒绝空路径（启停状态切换除外）",
               "items": {
                 "type": "integer"
               },
@@ -731,7 +731,7 @@
           "type": "string"
         },
         "context_pos_path": {
-          "description": "the index of the context at each level of the file, empty for the file itself\n\n中文：上下文在文件各层级中的索引路径，空数组表示文件本身",
+          "description": "the index of the context at each level of the file; an empty array refers to the file root, while writes reject an empty path (except changing enabled state)\n\n中文：上下文在文件各层级中的索引路径；空数组表示文件根，写工具拒绝空路径（启停状态切换除外）",
           "items": {
             "type": "integer"
           },
@@ -798,7 +798,7 @@
           "type": "string"
         },
         "context_pos_path": {
-          "description": "the index of the context at each level of the file, empty for the file itself\n\n中文：上下文在文件各层级中的索引路径，空数组表示文件本身",
+          "description": "the index of the context at each level of the file; an empty array refers to the file root, while writes reject an empty path (except changing enabled state)\n\n中文：上下文在文件各层级中的索引路径；空数组表示文件根，写工具拒绝空路径（启停状态切换除外）",
           "items": {
             "type": "integer"
           },
@@ -1023,7 +1023,7 @@
               "type": "string"
             },
             "context_pos_path": {
-              "description": "the index of the context at each level of the file, empty for the file itself\n\n中文：上下文在文件各层级中的索引路径，空数组表示文件本身",
+              "description": "the index of the context at each level of the file; an empty array refers to the file root, while writes reject an empty path (except changing enabled state)\n\n中文：上下文在文件各层级中的索引路径；空数组表示文件根，写工具拒绝空路径（启停状态切换除外）",
               "items": {
                 "type": "integer"
               },
@@ -1073,7 +1073,7 @@
               "type": "string"
             },
             "context_pos_path": {
-              "description": "the index of the context at each level of the file, empty for the file itself\n\n中文：上下文在文件各层级中的索引路径，空数组表示文件本身",
+              "description": "the index of the context at each level of the file; an empty array refers to the file root, while writes reject an empty path (except changing enabled state)\n\n中文：上下文在文件各层级中的索引路径；空数组表示文件根，写工具拒绝空路径（启停状态切换除外）",
               "items": {
                 "type": "integer"
               },
@@ -1207,7 +1207,7 @@
               "type": "string"
             },
             "context_pos_path": {
-              "description": "the index of the context at each level of the file, empty for the file itself\n\n中文：上下文在文件各层级中的索引路径，空数组表示文件本身",
+              "description": "the index of the context at each level of the file, it must not be empty\n\n中文：上下文在文件各层级中的索引路径，不能为空数组",
               "items": {
                 "type": "integer"
               },
@@ -1338,7 +1338,7 @@
               "type": "string"
             },
             "context_pos_path": {
-              "description": "the index of the context at each level of the file, empty for the file itself\n\n中文：上下文在文件各层级中的索引路径，空数组表示文件本身",
+              "description": "the index of the context at each level of the file, it must not be empty\n\n中文：上下文在文件各层级中的索引路径，不能为空数组",
               "items": {
                 "type": "integer"
               },
@@ -1412,7 +1412,7 @@
               "type": "string"
             },
             "context_pos_path": {
-              "description": "the index of the context at each level of the file, empty for the file itself\n\n中文：上下文在文件各层级中的索引路径，空数组表示文件本身",
+              "description": "the index of the context at each level of the file; an empty array refers to the file root, while writes reject an empty path (except changing enabled state)\n\n中文：上下文在文件各层级中的索引路径；空数组表示文件根，写工具拒绝空路径（启停状态切换除外）",
               "items": {
                 "type": "integer"
               },
@@ -1462,7 +1462,7 @@
               "type": "string"
             },
             "context_pos_path": {
-              "description": "the index of the context at each level of the file, empty for the file itself\n\n中文：上下文在文件各层级中的索引路径，空数组表示文件本身",
+              "description": "the index of the context at each level of the file; an empty array refers to the file root, while writes reject an empty path (except changing enabled state)\n\n中文：上下文在文件各层级中的索引路径；空数组表示文件根，写工具拒绝空路径（启停状态切换除外）",
               "items": {
                 "type": "integer"
               },
@@ -1596,7 +1596,7 @@
               "type": "string"
             },
             "context_pos_path": {
-              "description": "the index of the context at each level of the file, empty for the file itself\n\n中文：上下文在文件各层级中的索引路径，空数组表示文件本身",
+              "description": "the index of the context at each level of the file, it must not be empty\n\n中文：上下文在文件各层级中的索引路径，不能为空数组",
               "items": {
                 "type": "integer"
               },
@@ -1684,7 +1684,7 @@
               "type": "string"
             },
             "context_pos_path": {
-              "description": "the index of the context at each level of the file, empty for the file itself\n\n中文：上下文在文件各层级中的索引路径，空数组表示文件本身",
+              "description": "the index of the context at each level of the file; an empty array refers to the file root, while writes reject an empty path (except changing enabled state)\n\n中文：上下文在文件各层级中的索引路径；空数组表示文件根，写工具拒绝空路径（启停状态切换除外）",
               "items": {
                 "type": "integer"
               },
@@ -1716,7 +1716,7 @@
               "type": "string"
             },
             "context_pos_path": {
-              "description": "the index of the context at each level of the file, empty for the file itself\n\n中文：上下文在文件各层级中的索引路径，空数组表示文件本身",
+              "description": "the index of the context at each level of the file; an empty array refers to the file root, while writes reject an empty path (except changing enabled state)\n\n中文：上下文在文件各层级中的索引路径；空数组表示文件根，写工具拒绝空路径（启停状态切换除外）",
               "items": {
                 "type": "integer"
               },
@@ -1814,7 +1814,7 @@
               "type": "string"
             },
             "context_pos_path": {
-              "description": "the index of the context at each level of the file, empty for the file itself\n\n中文：上下文在文件各层级中的索引路径，空数组表示文件本身",
+              "description": "the index of the context at each level of the file; an empty array refers to the file root, while writes reject an empty path (except changing enabled state)\n\n中文：上下文在文件各层级中的索引路径；空数组表示文件根，写工具拒绝空路径（启停状态切换除外）",
               "items": {
                 "type": "integer"
               },
@@ -1892,7 +1892,7 @@
           "type": "integer"
         },
         "is_only_in_current": {
-          "description": "whether only the starting positions are searched, not their children\n\n中文：是否只搜索起始位置本身而不搜索其子节点",
+          "description": "whether to search only the current configuration file without entering the files it includes\n\n中文：是否仅在当前配置文件内搜索，不进入被 include 引入的配置文件",
           "type": "boolean"
         },
         "is_regexp_rule": {
@@ -1915,7 +1915,7 @@
           "type": "string"
         },
         "starting_position_list": {
-          "description": "the positions the search starts at, empty to search the whole configuration\n\n中文：搜索的起始位置列表，为空时搜索整份配置",
+          "description": "the positions the search starts at, at least one position is required; the search descends from the children of each position, and an empty context_pos_path starts from the children of the configuration file root\n\n中文：搜索的起始位置列表，至少需要一个起始位置；搜索从各起始位置的子节点向下级联，context_pos_path 为空数组时从配置文件根的子节点开始搜索",
           "items": {
             "additionalProperties": false,
             "properties": {
@@ -1924,7 +1924,7 @@
                 "type": "string"
               },
               "context_pos_path": {
-                "description": "the index of the context at each level of the file, empty for the file itself\n\n中文：上下文在文件各层级中的索引路径，空数组表示文件本身",
+                "description": "the index of the context at each level of the file; an empty array refers to the file root, while writes reject an empty path (except changing enabled state)\n\n中文：上下文在文件各层级中的索引路径；空数组表示文件根，写工具拒绝空路径（启停状态切换除外）",
                 "items": {
                   "type": "integer"
                 },
@@ -1950,7 +1950,8 @@
         "group_id",
         "host_id",
         "server_name",
-        "keywords"
+        "keywords",
+        "starting_position_list"
       ],
       "type": "object"
     },
@@ -1967,7 +1968,7 @@
                 "type": "string"
               },
               "context_pos_path": {
-                "description": "the index of the context at each level of the file, empty for the file itself\n\n中文：上下文在文件各层级中的索引路径，空数组表示文件本身",
+                "description": "the index of the context at each level of the file; an empty array refers to the file root, while writes reject an empty path (except changing enabled state)\n\n中文：上下文在文件各层级中的索引路径；空数组表示文件根，写工具拒绝空路径（启停状态切换除外）",
                 "items": {
                   "type": "integer"
                 },
@@ -1997,7 +1998,7 @@
   },
   {
     "name": "web_server_config_update_config",
-    "description": "Replace the whole configuration of one web server with nginx text. Requires confirm=true.\n\n中文：使用 nginx 文本替换一台 Web 服务器的整份配置。需要 confirm=true。",
+    "description": "Replace the whole configuration of one web server with a JSON configuration tree. Requires confirm=true.\n\n中文：使用 JSON 配置树替换一台 Web 服务器的整份配置。需要 confirm=true。",
     "group": "write",
     "visibility": "write",
     "inputSchema": {
@@ -2008,7 +2009,7 @@
           "type": "boolean"
         },
         "data": {
-          "description": "the whole configuration as nginx text, it replaces the files the server was parsed from\n\n中文：整份 nginx 文本配置，将替换解析该服务器时所用的文件",
+          "description": "the whole configuration tree encoded as JSON, using the same structure as the config returned by web_server_config_get; it replaces the files the server was parsed from\n\n中文：以 JSON 编码的整份配置树，结构与 web_server_config_get 返回的 config 一致，将替换解析该服务器时所用的文件",
           "type": "string"
         },
         "group_id": {
@@ -2084,7 +2085,7 @@
           "type": "string"
         },
         "context_pos_path": {
-          "description": "the index of the context at each level of the file, empty for the file itself\n\n中文：上下文在文件各层级中的索引路径，空数组表示文件本身",
+          "description": "the index of the context at each level of the file; an empty array refers to the file root, while writes reject an empty path (except changing enabled state)\n\n中文：上下文在文件各层级中的索引路径；空数组表示文件根，写工具拒绝空路径（启停状态切换除外）",
           "items": {
             "type": "integer"
           },
@@ -2133,7 +2134,7 @@
                   "type": "string"
                 },
                 "context-pos-path": {
-                  "description": "the index path of the context through the levels of the file, an empty list is the file itself\n\n中文：上下文在文件各层级中的索引路径，空数组表示文件本身",
+                  "description": "the index path of the proxy_pass context through the levels of the file; it is non-empty and identifies the proxy_pass context, pass it as context_pos_path to web_server_statistics_connectivity_check\n\n中文：proxy_pass 上下文在文件各层级中的索引路径；不会为空，标识该 proxy_pass 上下文，可作为 context_pos_path 传给 web_server_statistics_connectivity_check",
                   "items": {
                     "type": "integer"
                   },
@@ -2390,7 +2391,7 @@
                     "type": "string"
                   },
                   "context-pos-path": {
-                    "description": "the index path of the context through the levels of the file, an empty list is the file itself\n\n中文：上下文在文件各层级中的索引路径，空数组表示文件本身",
+                    "description": "the index path of the proxy_pass context through the levels of the file; it is non-empty and identifies the proxy_pass context, pass it as context_pos_path to web_server_statistics_connectivity_check\n\n中文：proxy_pass 上下文在文件各层级中的索引路径；不会为空，标识该 proxy_pass 上下文，可作为 context_pos_path 传给 web_server_statistics_connectivity_check",
                     "items": {
                       "type": "integer"
                     },

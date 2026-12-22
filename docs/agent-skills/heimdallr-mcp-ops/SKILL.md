@@ -1,7 +1,7 @@
 ---
 name: heimdallr-mcp-ops
 description: 编排 Heimdallr（海姆达尔）hmdr_mcp 工具，完成 nginx 配置查看与编辑、proxy_pass 反向代理服务统计与连通性检查、配置重载及日志查看降级，并按配置文件全量展示与配置结构/配置详情（Nginx 配置文本）双视图在会话中可视化呈现只读结果。当用户需要查看或修改海姆达尔的 nginx 配置、定位或排查 proxy_pass、检查代理服务网络连通性、导出代理服务清单或排查代理故障时使用。
-version: 0.3.2
+version: 0.4.2
 ---
 
 # Heimdallr MCP 编排（heimdallr-mcp-ops）
@@ -51,9 +51,9 @@ version: 0.3.2
 ### 上下文位置与配置文件名
 
 - 位置对象：`{"config": "<配置文件名，如 nginx.conf>", "context_pos_path": [<索引路径>]}`；`config` 与 `context_pos_path` 均为必填字段。
-- `context_pos_path` 是上下文在配置树各层级的子节点索引；字段必填、不可省略（缺失会在 MCP schema 层以协议级 `InvalidParams` `-32602` 被拒绝），空数组 `[]` 表示文件/上下文根。
-- `config` 在位置对象、上下文读工具和绝大多数写工具中必填；字段缺失会被 MCP schema 层拒绝（`-32602`），为空会被服务端拒绝（`140201`，提示先用读工具读取配置树）。
-- 注意：搜索响应中的位置视图使用 snake_case（`positions[]` 每项为 `config` + `context_pos_path`）；统计响应中的位置视图使用 kebab-case（`context-pos.config` + `context-pos["context-pos-path"]`）。传入 MCP 工具时统一使用 snake_case 的 `config` 与 `context_pos_path`。
+- `context_pos_path` 是上下文在配置树各层级的子节点索引；字段必填、不可省略（缺失会在 MCP schema 层以协议级 `InvalidParams` `-32602` 被拒绝）。空数组 `[]` 在上下文文本读取与搜索起始位置中表示文件根；写工具要求非空路径（`web_server_config_change_enabled_state` 除外），`web_server_config_get_included` 与 `web_server_statistics_connectivity_check` 需指向对应类型的上下文。
+- `config` 在位置对象（上下文读工具与需要位置的写工具）中必填且不能为空字符串；字段缺失会被 MCP schema 层拒绝（`-32602`），为空时读工具及多数写工具会在服务层返回 `140201`（提示先用读工具读取配置树），其余由后端按配置文件名解析时拒绝。
+- 注意：搜索响应中的位置视图使用 snake_case（`positions[]` 每项为 `config` + `context_pos_path`）；统计响应中的位置视图使用 kebab-case（`context-pos.config` + `context-pos["context-pos-path"]`），其中 `context-pos-path` 非空并始终指向 `proxy_pass` 上下文。传入 MCP 工具时统一使用 snake_case 的 `config` 与 `context_pos_path`。
 
 ### 配置指纹（original_fingerprints）
 

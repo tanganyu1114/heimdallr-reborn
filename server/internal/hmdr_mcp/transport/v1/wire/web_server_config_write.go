@@ -44,7 +44,7 @@ type RemoveRequest struct {
 // UpdateConfigRequest replaces the whole configuration of one web server.
 type UpdateConfigRequest struct {
 	WebServerTarget
-	Data                 string            `json:"data" jsonschema:"the whole configuration as nginx text, it replaces the files the server was parsed from\n\n中文：整份 nginx 文本配置，将替换解析该服务器时所用的文件"`
+	Data                 string            `json:"data" jsonschema:"the whole configuration tree encoded as JSON, using the same structure as the config returned by web_server_config_get; it replaces the files the server was parsed from\n\n中文：以 JSON 编码的整份配置树，结构与 web_server_config_get 返回的 config 一致，将替换解析该服务器时所用的文件"`
 	OriginalFingerprints map[string]string `json:"original_fingerprints" jsonschema:"the fingerprints web_server_config_get returned, required for every write\n\n中文：web_server_config_get 返回的指纹，每次写操作都必须提供"`
 	Confirm              bool              `json:"confirm,omitempty" jsonschema:"must be true: the call changes a live nginx configuration\n\n中文：必须为 true：该调用会修改正在运行的 nginx 配置"`
 }
