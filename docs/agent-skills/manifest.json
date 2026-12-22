@@ -3,8 +3,8 @@
   "skills": [
     {
       "name": "heimdallr-mcp-ops",
-      "version": "0.2.0",
-      "description": "面向通过 MCP 客户端连接 Heimdallr（海姆达尔）hmdr_mcp 服务的外部 agent，指导其编排工具完成 nginx 配置查看与编辑、proxy_pass 反向代理服务统计与连通性检查、配置重载及日志查看降级。",
+      "version": "0.3.2",
+      "description": "编排 Heimdallr（海姆达尔）hmdr_mcp 工具，完成 nginx 配置查看与编辑、proxy_pass 反向代理服务统计与连通性检查、配置重载及日志查看降级，并按配置文件全量展示与配置结构/配置详情（Nginx 配置文本）双视图在会话中可视化呈现只读结果。当用户需要查看或修改海姆达尔的 nginx 配置、定位或排查 proxy_pass、检查代理服务网络连通性、导出代理服务清单或排查代理故障时使用。",
       "entry": "heimdallr-mcp-ops/SKILL.md",
       "references": [
         "heimdallr-mcp-ops/references/conf-view.md",

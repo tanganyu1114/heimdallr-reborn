@@ -19,7 +19,7 @@
 | 检查后刷新表格 | 前端重新请求清单接口 | 再次 `web_server_statistics_get_proxy_service_info` | 用最新清单更新全表 |
 | 导出 Excel | `POST /statistics/exportProxyServiceInfo` | `web_server_statistics_export_proxy_service_info` | 返回 `{file-name, workbook}`（base64 xlsx） |
 
-编排提示：前端在单行检查成功后通常会重新拉取清单以刷新整表；MCP 编排可用 `connectivity_check` 返回的 `info` 直接更新该行展示，必要时再调 `get_proxy_service_info` 取最新全表。
+编排提示：单行检查结果可直接用响应 `info` 更新该行展示；需要整表最新状态时再调用 `get_proxy_service_info`。
 
 ## 关键概念
 
@@ -75,6 +75,50 @@ context-pos.config            -> config
 context-pos["context-pos-path"] -> context_pos_path
 ```
 
+## 可视化展示
+
+`配置结构` / `配置详情（Nginx 配置文本）` 双视图切换仅用于配置结构展示/配置编辑（`conf-struct`）的 nginx 配置上下文，不适用于代理服务清单、连通性检查或导出工作簿；统计结果使用摘要 bullet + Markdown 表格，导出使用文件产物报告。
+
+### 代理服务清单
+
+建议先给摘要表，列过宽时再拆为摘要表 + 单项详情列表（响应字段名保持 kebab-case）：
+
+| # | server-name:port | location | if-condition | proxy-protocol | proxy-uri | 连通性摘要 | context-pos |
+|---|---|---|---|---|---|---|---|
+| 1 | web-a:8080 | /api | - | TCP | http://upstream-api | 待检查 | `nginx.conf` `[8,12,0]` |
+
+说明：`if-condition` 为空时显示 `-`；`context-pos` 展示 `config` 与 `context-pos-path`，传给 `web_server_statistics_connectivity_check` 前按上文“位置字段映射”转换。
+
+### 连通性检查结果
+
+先用 bullet 说明目标、协议、解析与缓存元数据，再用 Socket 表格展示明细：
+
+- 目标：`web-a:8080 /api`（`nginx.conf` `[8,12,0]`）
+- 协议：`TCP`
+- 解析：正常（若 `resolve-err` 非空，先按“展示与解读规则”报告解析错误）
+- 缓存：`cached=false`、`stale=false`、`checked-at=<RFC3339 UTC>`（按实际 `_meta` 说明）
+
+| domain-name | port | ipv4 | port | tcp-connectivity | udp-connectivity |
+|---|---|---|---|---|---|
+| upstream-api | 80 | 203.0.113.11 | 80 | 1（可达） | 0（未知） |
+
+说明：状态码转写为 `0 未知` / `1 可达` / `2 不可达`；协议解读与多地址/多 socket 处理见上文“展示与解读规则”。
+
+### 导出工作簿
+
+按文件产物报告：说明 `file-name`、保存路径与简短摘要；`workbook` 的 base64 仅用于解码落盘，不贴入回答；写入磁盘前按既有流程确认路径与用户意愿。
+
+### Mermaid 拓扑（可选）
+
+仅在用户明确要求关系图、节点较少（建议不超过约 20 个）且确认客户端支持 Mermaid 时作为补充展示，并同时提供文本/表格降级；其余边界见 SKILL.md“Mermaid 与富文本边界”：
+
+```mermaid
+flowchart LR
+  A["web-a:8080 /api"] -->|TCP proxy_pass| B["upstream-api:80"]
+```
+
+说明：节点内容取自 `proxy-uri` / `proxy-address` 等实际字段，不使用真实环境地址。
+
 ## 输入输出
 
 ### web_server_statistics_get_proxy_service_info
@@ -85,10 +129,9 @@ context-pos["context-pos-path"] -> context_pos_path
 
 ### web_server_statistics_connectivity_check
 
-- 入参：目标三元组 + `config`（string，必填，来自 `context-pos.config`）+ `context_pos_path`（int[]，来自 `context-pos["context-pos-path"]`，可为空数组表示文件根）。
+- 入参：目标三元组 + `config`（string，必填，来自 `context-pos.config`）+ `context_pos_path`（int[]，必填，来自 `context-pos["context-pos-path"]`；空数组 `[]` 表示文件根，字段不可省略，缺失会在 MCP schema 层以 `InvalidParams` `-32602` 被拒绝）。
 - 出参：`{"info": ProxyServiceInfoView}`（被探测的服务，`proxy-address` 中携带最新连通性状态）。
-- `_meta`：`server`、`cached`、`stale`、`checked-at`。
-- 该工具只读、不修改配置、不需要 `confirm` 和 `original_fingerprints`。
+- `_meta`：`server`、`cached`、`stale`、`checked-at`（含义见“缓存与 `_meta`”）。
 
 ### web_server_statistics_export_proxy_service_info
 
@@ -102,13 +145,15 @@ context-pos["context-pos-path"] -> context_pos_path
 1. **发现目标**：`web_server_config_get_options`（或资源 `heimdallr://web-servers`）取 `group_id` / `host_id` / `server_name`。
 2. **获取清单**：调用 `web_server_statistics_get_proxy_service_info`，从 `items` 中选择目标服务行。
 3. **取出位置**：复制目标行的 `context-pos`：`{config, context-pos-path}`。
-4. **行级检查**：调用 `web_server_statistics_connectivity_check`，入参为目标三元组 + `config` + `context_pos_path`（由 `context-pos` 映射，snake_case）。
-5. **解读结果**：先检查 `resolve-err`（非空则报告解析失败），再按 `proxy-protocol` 解读 `tcp-connectivity` 与 `udp-connectivity`（0/1/2）；同时读取 `_meta` 的 `cached`/`stale`/`checked-at` 描述答案新鲜度。
-6. **刷新全表（按需）**：若前端式刷新或需要其它行最新状态，重新调用 `web_server_statistics_get_proxy_service_info`。
-7. **导出（按需）**：用户要求导出时调用 `web_server_statistics_export_proxy_service_info`，将 `workbook` 按标准 base64 解码后写入文件，文件名使用响应的 `file-name`；写入磁盘前确认路径与用户意愿。
+4. **行级检查**：调用 `web_server_statistics_connectivity_check`，入参为目标三元组 + 按“位置字段映射”转换后的 `config` 与 `context_pos_path`。
+5. **解读结果**：按“展示与解读规则”“缓存与 `_meta`”解读响应与 `_meta`。
+6. **刷新全表（按需）**：需要其它行最新状态时重新调用 `web_server_statistics_get_proxy_service_info`。
+7. **导出（按需）**：用户要求导出时调用 `web_server_statistics_export_proxy_service_info`，按“导出工作簿”规则落盘并报告。
 8. **报告**：如实说明可达性、协议、缓存状态、探测时间与解析错误，不擅自修改配置。
 
 ## 调用示例
+
+以下示例中的 `group_id`、`host_id`、`context_pos_path` 索引与时间戳均为占位示意。
 
 ### 查询代理服务清单
 
@@ -242,27 +287,25 @@ context-pos["context-pos-path"] -> context_pos_path
 }
 ```
 
-编排：把 `workbook` 做 base64 解码得到 xlsx 字节后写入磁盘，文件名使用 `file-name`（`<时间戳>` 为占位符，实际为服务端生成的 `20060102T150405` 格式值）。
+（`<时间戳>` 为服务端生成的 `20060102T150405` 格式值；落盘规则见“导出工作簿”。）
 
 ## 失败回退与降级
 
 - **入参错误（`140201`）**：
-  - `the web server name must not be empty` → 重新 `web_server_config_get_options` 取 `server_name`；
+  - 目标三元组错误按 SKILL.md“目标三元组”修正并重新 `web_server_config_get_options` 取值；
   - `the configuration file name must not be empty, use the read tools to list the configuration tree first` → 检查是否把 `context-pos` 映射成了 `config` + `context_pos_path`（少传 `config` 会被拒绝）。
-- **探测失败/超时**：返回错误帧时读取 `_meta["error-code"]`、`error-namespace`、`retryable` 与原因链；若 `retryable=true`，按 `_meta["retry-after"]`（无则退避）最多重试一次；仍失败则如实报告，不编造可达性。
+- **探测失败/超时**：返回错误帧时读取 `_meta["error-code"]`、`error-namespace`、`retryable` 与原因链；`retryable=true` 时按 SKILL.md“错误帧”重试规则处理，仍失败则如实报告，不编造可达性。
 - **限流（`140301`，429）**：探测门控或上游限流；读取 `retry-after` 等待后重试一次；仍限流则报告并建议稍后再查。
-- **缓存陈旧**：`cached=true` 或 `stale=true` 时说明结果来自缓存/容忍窗口及 `checked-at`；若用户需要最新状态，等待缓存窗口或重复调用（受最小探测间隔限制，不要密集轮询）。
-- **配置刚刚写入**：写工具成功后服务端会自动 `Invalidate` 相关服务缓存，再次检查会重新探测，无需额外操作；重读配置使用 `web_server_config_get`。
-- **`resolve-err` 非空**：先报告解析错误（`message`/`error`/`code`），不要误报为“上游不可达”；建议用户检查域名/上游配置。
-- **导出结果过大或截断**：`workbook` 为大体积 base64，注意上下文占用与内存，建议尽快解码落盘，不要把整段 base64 回显给用户；写入失败/无写盘权限时报告并征求用户提供保存路径。
+- **缓存陈旧**：按“缓存与 `_meta`”说明结果来源与 `checked-at`；用户需要最新状态时，等待缓存窗口或按最小探测间隔重复调用，不密集轮询。
+- **配置刚刚写入**：服务端会自动使相关服务缓存失效，再次检查会重新探测；重读配置使用 `web_server_config_get`。
+- **`resolve-err` 非空**：按“展示与解读规则”报告解析错误，不误报为“上游不可达”；建议检查域名/上游配置。
+- **导出结果过大或写入失败**：`workbook` 体积大，注意上下文占用；写入失败或无权限时报告并征求用户提供可写路径。
 - **工具不在 `tools/list`**：说明当前部署未开启读能力（`methods.read-enabled=false`）或被白名单裁剪，降级为如实告知，不重复调用。
 
 ## 注意事项
 
-- **只读无需确认**：三个统计工具均不需要 `confirm` 与 `original_fingerprints`；不要模仿写工具传入这些字段（schema 为 closed object，多余字段会被拒绝）。
-- **字段映射**：请求用 `server_name`（MCP 统一命名），统计视图字段保持 kebab-case（`server-name`、`tcp-connectivity`、`context-pos-path` 等）；`context-pos` 需转换后作为 `config` 与 `context_pos_path` 传入 `connectivity_check`。
-- **协议解读**：`proxy-protocol` 为 `TCP/UDP` 时同时解读 TCP 与 UDP 状态；`0` 表示未知而非不可达。
-- **缓存新鲜度**：`cached=true`/`stale=true` 必须在回答中说明；`checked-at` 是实际探测时间，不是当前时间。
+- **只读工具入参**：三个统计工具不接收 `confirm` 与 `original_fingerprints`（schema 为 closed object，多余字段会被拒绝）；只读语义见上文“功能说明”。
+- **解读与缓存**：协议解读、状态码与缓存新鲜度按上文“展示与解读规则”“缓存与 `_meta`”执行。
 - **不写死环境信息**：示例地址、`checked-at`、导出时间戳均为占位示意；实际部署以调用结果为准。
-- **不泄露凭据**：登录凭据（账号密码、验证码、API Key、API Secret）只在授权页输入；API 服务签发的 x-token 仅保存在 MCP 服务端进程内存并绑定当前会话，客户端不持有不传递；凭据不进入工具入参、输出或文档。
+- **不泄露凭据**：遵循 SKILL.md“认证（登录与凭据）”；凭据不进入工具入参、输出或文档。
 - **不修改配置**：统计与检查只读；若需要修复 proxy_pass，先向用户报告结果并走 [conf-struct](conf-struct.md) 的写流程（需确认、指纹与重读）。
