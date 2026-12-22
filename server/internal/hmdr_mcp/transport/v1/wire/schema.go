@@ -54,7 +54,7 @@ func NewContextToolInputSchema() *jsonschema.Schema {
 						Items:       &jsonschema.Schema{Type: "integer"},
 					},
 				},
-				Required:             []string{"config"},
+				Required:             []string{"config", "context_pos_path"},
 				AdditionalProperties: closedObject(),
 			},
 			"new_context": {
@@ -75,7 +75,7 @@ func NewContextToolInputSchema() *jsonschema.Schema {
 				Description: "must be true: the call changes a live nginx configuration\n\n中文：必须为 true：该调用会修改正在运行的 nginx 配置",
 			},
 		},
-		Required:             []string{"server_name", "position", "new_context", "original_fingerprints"},
+		Required:             []string{"group_id", "host_id", "server_name", "position", "new_context", "original_fingerprints"},
 		AdditionalProperties: closedObject(),
 	}
 }

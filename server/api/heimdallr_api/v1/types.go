@@ -34,6 +34,13 @@ type StringObjectMeta struct {
 	Value string `json:"value"`
 }
 
+// WebServerOptions identifies the web server a request works on.
+//
+// TODO(target-id): GroupID and HostID are plain uint without binding required
+// so that zero-value ids stay addressable. A missing key and an explicit zero
+// are therefore indistinguishable here; if the HTTP binding must tell them
+// apart, switch these fields to *uint or move to a dedicated HTTP DTO while
+// keeping MCP on the wire contract.
 type WebServerOptions struct {
 	GroupID    uint   `json:"group_id"`
 	HostID     uint   `json:"host_id"`

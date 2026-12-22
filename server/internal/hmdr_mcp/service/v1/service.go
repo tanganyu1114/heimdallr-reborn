@@ -195,6 +195,11 @@ func invalidArgument(format string, args ...interface{}) error {
 }
 
 // requireGroupID validates the group of the target web server.
+//
+// TODO(target-id): zero is rejected, so a group_id=0 record cannot be targeted
+// over MCP even though the HTTP binding accepts it. Relax this check (together
+// with requireHostID, the wire contract, error messages, tests and skill docs)
+// if zero-value group ids must be addressable through MCP.
 func requireGroupID(groupID uint) error {
 	if groupID == 0 {
 		return invalidArgument(
@@ -204,6 +209,11 @@ func requireGroupID(groupID uint) error {
 }
 
 // requireHostID validates the host of the target web server.
+//
+// TODO(target-id): zero is rejected, so a host_id=0 record cannot be targeted
+// over MCP even though the HTTP binding accepts it. Relax this check (together
+// with requireGroupID, the wire contract, error messages, tests and skill docs)
+// if zero-value host ids must be addressable through MCP.
 func requireHostID(hostID uint) error {
 	if hostID == 0 {
 		return invalidArgument(

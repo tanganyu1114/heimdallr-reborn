@@ -20,6 +20,8 @@ import (
 
 func TestWebServerBinCMDController_Exec(t *testing.T) {
 	webSrvOpts := metav1.WebServerOptions{
+		GroupID:    1,
+		HostID:     1,
 		ServerName: "test-bifrost",
 	}
 	global.GVA_LOG = log.ZapLogger()
@@ -50,6 +52,32 @@ func TestWebServerBinCMDController_Exec(t *testing.T) {
 			}},
 			wantErr:      true,
 			wantRespBody: []byte(`{"code":7,"data":{},"msg":"解析失败"}`),
+		},
+		{
+			name:   "missing server name",
+			fields: fields{svc: svc},
+			args: args{requestMeta: map[string]any{
+				"web-server-options": map[string]any{
+					"group_id": 0,
+					"host_id":  0,
+				},
+			}},
+			wantErr:      true,
+			wantRespBody: []byte(`{"code":7,"data":{},"msg":"解析失败"}`),
+		},
+		{
+			name:   "request with zero group id and host id",
+			fields: fields{svc: svc},
+			args: args{requestMeta: metav1.WebServerBinCMDExecRequest{
+				WebServerOptions: metav1.WebServerOptions{
+					GroupID:    0,
+					HostID:     0,
+					ServerName: "test-bifrost",
+				},
+				Args: nil,
+			}},
+			wantRespBody: []byte(`{"code":0,"data":{"successful":true,"stdout":"nginx startup\n","stderr":""},"msg":"命令执行请求成功"}`),
+			wantErr:      false,
 		},
 		{
 			name:   "request with nil arg",

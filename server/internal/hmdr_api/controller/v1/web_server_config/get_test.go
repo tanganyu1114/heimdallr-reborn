@@ -30,14 +30,14 @@ func TestWebServerConfigController_GetConfig(t *testing.T) {
 	svc.EXPECT().WebServerConfigs().AnyTimes().Return(mockWebServerConfigSrv)
 
 	validMeta := v1.WebServerOptions{
-		GroupID:    0,
-		HostID:     0,
+		GroupID:    1,
+		HostID:     1,
 		ServerName: "test-bifrost",
 	}
 
 	invalidMeta := v1.WebServerOptions{
-		GroupID:    0,
-		HostID:     0,
+		GroupID:    1,
+		HostID:     1,
 		ServerName: "",
 	}
 
@@ -118,14 +118,14 @@ func TestWebServerConfigController_GetConfigTextLines(t *testing.T) {
 	svc.EXPECT().WebServerConfigs().AnyTimes().Return(mockWebServerConfigSrv)
 
 	validMeta := v1.WebServerOptions{
-		GroupID:    0,
-		HostID:     0,
+		GroupID:    1,
+		HostID:     1,
 		ServerName: "test-bifrost",
 	}
 
 	invalidMeta := v1.WebServerOptions{
-		GroupID:    0,
-		HostID:     0,
+		GroupID:    1,
+		HostID:     1,
 		ServerName: "",
 	}
 
@@ -211,8 +211,8 @@ func TestWebServerConfigController_GetContextTextLines(t *testing.T) {
 
 	validMeta := v1.WebServerConfigTargetContextOptions{
 		WebServerOptions: v1.WebServerOptions{
-			GroupID:    0,
-			HostID:     0,
+			GroupID:    1,
+			HostID:     1,
 			ServerName: "test-bifrost",
 		},
 		ConfigContextPos: v1.ConfigContextPos{
@@ -226,8 +226,8 @@ func TestWebServerConfigController_GetContextTextLines(t *testing.T) {
 
 	invalidMeta := v1.WebServerConfigTargetContextOptions{
 		WebServerOptions: v1.WebServerOptions{
-			GroupID:    0,
-			HostID:     0,
+			GroupID:    1,
+			HostID:     1,
 			ServerName: "",
 		},
 		ConfigContextPos:     v1.ConfigContextPos{},
@@ -322,8 +322,8 @@ func TestWebServerConfigController_GetIncludedConfigs(t *testing.T) {
 
 	validMeta := v1.WebServerConfigTargetContextOptions{
 		WebServerOptions: v1.WebServerOptions{
-			GroupID:    0,
-			HostID:     0,
+			GroupID:    1,
+			HostID:     1,
 			ServerName: "test-bifrost",
 		},
 		ConfigContextPos: v1.ConfigContextPos{
@@ -337,8 +337,8 @@ func TestWebServerConfigController_GetIncludedConfigs(t *testing.T) {
 
 	invalidMeta := v1.WebServerConfigTargetContextOptions{
 		WebServerOptions: v1.WebServerOptions{
-			GroupID:    0,
-			HostID:     0,
+			GroupID:    1,
+			HostID:     1,
 			ServerName: "",
 		},
 		ConfigContextPos:     v1.ConfigContextPos{},
@@ -486,8 +486,8 @@ func TestWebServerConfigController_SearchContextPositions(t *testing.T) {
 
 	validMeta := v1.WebServerConfigContextPosSearchOptions{
 		WebServerOptions: v1.WebServerOptions{
-			GroupID:    0,
-			HostID:     0,
+			GroupID:    1,
+			HostID:     1,
 			ServerName: "test-bifrost",
 		},
 		SearchKeywordsMeta: v1.SearchKeywordsMeta{
@@ -506,8 +506,8 @@ func TestWebServerConfigController_SearchContextPositions(t *testing.T) {
 
 	invalidMeta := v1.WebServerConfigContextPosSearchOptions{
 		WebServerOptions: v1.WebServerOptions{
-			GroupID:    0,
-			HostID:     0,
+			GroupID:    1,
+			HostID:     1,
 			ServerName: "",
 		},
 		SearchKeywordsMeta:   v1.SearchKeywordsMeta{},

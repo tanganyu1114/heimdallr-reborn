@@ -26,8 +26,8 @@ func TestWebServerConfigController_Remove(t *testing.T) {
 
 	validMeta := metav1.WebServerConfigTargetContextOptions{
 		WebServerOptions: metav1.WebServerOptions{
-			GroupID:    0,
-			HostID:     0,
+			GroupID:    1,
+			HostID:     1,
 			ServerName: "test-bifrost",
 		},
 		ConfigContextPos: metav1.ConfigContextPos{
@@ -41,8 +41,8 @@ func TestWebServerConfigController_Remove(t *testing.T) {
 
 	invalidMeta := metav1.WebServerConfigTargetContextOptions{
 		WebServerOptions: metav1.WebServerOptions{
-			GroupID:    0,
-			HostID:     0,
+			GroupID:    1,
+			HostID:     1,
 			ServerName: "",
 		},
 		ConfigContextPos:     metav1.ConfigContextPos{},

@@ -43,8 +43,8 @@ func TestWebServerConfigController_UpdateConfig(t *testing.T) {
 
 	validMeta := v1.WebServerConfigUpdateOptions{
 		WebServerOptions: v1.WebServerOptions{
-			GroupID:    0,
-			HostID:     0,
+			GroupID:    1,
+			HostID:     1,
 			ServerName: "test-bifrost",
 		},
 		Data: []byte(nginxConfigJSON),
@@ -55,8 +55,8 @@ func TestWebServerConfigController_UpdateConfig(t *testing.T) {
 
 	invalidMeta := v1.WebServerConfigUpdateOptions{
 		WebServerOptions: v1.WebServerOptions{
-			GroupID:    0,
-			HostID:     0,
+			GroupID:    1,
+			HostID:     1,
 			ServerName: "",
 		},
 		Data:                 nil,
@@ -129,8 +129,8 @@ func TestWebServerConfigController_ChangeContextEnabledState(t *testing.T) {
 
 	validMeta := v1.WebServerConfigContextUpdateOptions[v1.ConfigContextEnabledStateMeta]{
 		WebServerOptions: v1.WebServerOptions{
-			GroupID:    0,
-			HostID:     0,
+			GroupID:    1,
+			HostID:     1,
 			ServerName: "test-bifrost",
 		},
 		TargetConfigContextOptions: v1.TargetConfigContextOptions[v1.ConfigContextEnabledStateMeta]{
@@ -149,8 +149,8 @@ func TestWebServerConfigController_ChangeContextEnabledState(t *testing.T) {
 
 	invalidMeta := v1.WebServerConfigContextUpdateOptions[v1.ConfigContextEnabledStateMeta]{
 		WebServerOptions: v1.WebServerOptions{
-			GroupID:    0,
-			HostID:     0,
+			GroupID:    1,
+			HostID:     1,
 			ServerName: "",
 		},
 		TargetConfigContextOptions: v1.TargetConfigContextOptions[v1.ConfigContextEnabledStateMeta]{
@@ -226,8 +226,8 @@ func TestWebServerConfigController_InsertWithClone(t *testing.T) {
 
 	validMeta := v1.WebServerConfigContextUpdateOptions[v1.CloneConfigContextMeta]{
 		WebServerOptions: v1.WebServerOptions{
-			GroupID:    0,
-			HostID:     0,
+			GroupID:    1,
+			HostID:     1,
 			ServerName: "test-bifrost",
 		},
 		TargetConfigContextOptions: v1.TargetConfigContextOptions[v1.CloneConfigContextMeta]{
@@ -250,8 +250,8 @@ func TestWebServerConfigController_InsertWithClone(t *testing.T) {
 
 	invalidMeta := v1.WebServerConfigContextUpdateOptions[v1.CloneConfigContextMeta]{
 		WebServerOptions: v1.WebServerOptions{
-			GroupID:    0,
-			HostID:     0,
+			GroupID:    1,
+			HostID:     1,
 			ServerName: "",
 		},
 		TargetConfigContextOptions: v1.TargetConfigContextOptions[v1.CloneConfigContextMeta]{
@@ -328,8 +328,8 @@ func TestWebServerConfigController_InsertWithNew(t *testing.T) {
 
 	validMeta := v1.WebServerConfigContextUpdateOptions[v1.NewConfigContextMeta]{
 		WebServerOptions: v1.WebServerOptions{
-			GroupID:    0,
-			HostID:     0,
+			GroupID:    1,
+			HostID:     1,
 			ServerName: "test-bifrost",
 		},
 		TargetConfigContextOptions: v1.TargetConfigContextOptions[v1.NewConfigContextMeta]{
@@ -350,8 +350,8 @@ func TestWebServerConfigController_InsertWithNew(t *testing.T) {
 
 	invalidMeta := v1.WebServerConfigContextUpdateOptions[v1.NewConfigContextMeta]{
 		WebServerOptions: v1.WebServerOptions{
-			GroupID:    0,
-			HostID:     0,
+			GroupID:    1,
+			HostID:     1,
 			ServerName: "",
 		},
 		TargetConfigContextOptions: v1.TargetConfigContextOptions[v1.NewConfigContextMeta]{
@@ -428,8 +428,8 @@ func TestWebServerConfigController_ModifyContextValue(t *testing.T) {
 
 	validMeta := v1.WebServerConfigContextUpdateOptions[v1.NewConfigContextMeta]{
 		WebServerOptions: v1.WebServerOptions{
-			GroupID:    0,
-			HostID:     0,
+			GroupID:    1,
+			HostID:     1,
 			ServerName: "test-bifrost",
 		},
 		TargetConfigContextOptions: v1.TargetConfigContextOptions[v1.NewConfigContextMeta]{
@@ -449,8 +449,8 @@ func TestWebServerConfigController_ModifyContextValue(t *testing.T) {
 
 	invalidMeta := v1.WebServerConfigContextUpdateOptions[v1.NewConfigContextMeta]{
 		WebServerOptions: v1.WebServerOptions{
-			GroupID:    0,
-			HostID:     0,
+			GroupID:    1,
+			HostID:     1,
 			ServerName: "",
 		},
 		TargetConfigContextOptions: v1.TargetConfigContextOptions[v1.NewConfigContextMeta]{
@@ -526,8 +526,8 @@ func TestWebServerConfigController_ModifyWithClone(t *testing.T) {
 
 	validMeta := v1.WebServerConfigContextUpdateOptions[v1.CloneConfigContextMeta]{
 		WebServerOptions: v1.WebServerOptions{
-			GroupID:    0,
-			HostID:     0,
+			GroupID:    1,
+			HostID:     1,
 			ServerName: "test-bifrost",
 		},
 		TargetConfigContextOptions: v1.TargetConfigContextOptions[v1.CloneConfigContextMeta]{
@@ -549,8 +549,8 @@ func TestWebServerConfigController_ModifyWithClone(t *testing.T) {
 
 	invalidMeta := v1.WebServerConfigContextUpdateOptions[v1.CloneConfigContextMeta]{
 		WebServerOptions: v1.WebServerOptions{
-			GroupID:    0,
-			HostID:     0,
+			GroupID:    1,
+			HostID:     1,
 			ServerName: "",
 		},
 		TargetConfigContextOptions: v1.TargetConfigContextOptions[v1.CloneConfigContextMeta]{
@@ -626,8 +626,8 @@ func TestWebServerConfigController_ModifyWithNew(t *testing.T) {
 
 	validMeta := v1.WebServerConfigContextUpdateOptions[v1.NewConfigContextMeta]{
 		WebServerOptions: v1.WebServerOptions{
-			GroupID:    0,
-			HostID:     0,
+			GroupID:    1,
+			HostID:     1,
 			ServerName: "test-bifrost",
 		},
 		TargetConfigContextOptions: v1.TargetConfigContextOptions[v1.NewConfigContextMeta]{
@@ -647,8 +647,8 @@ func TestWebServerConfigController_ModifyWithNew(t *testing.T) {
 
 	invalidMeta := v1.WebServerConfigContextUpdateOptions[v1.NewConfigContextMeta]{
 		WebServerOptions: v1.WebServerOptions{
-			GroupID:    0,
-			HostID:     0,
+			GroupID:    1,
+			HostID:     1,
 			ServerName: "",
 		},
 		TargetConfigContextOptions: v1.TargetConfigContextOptions[v1.NewConfigContextMeta]{
@@ -724,8 +724,8 @@ func TestWebServerConfigController_Move(t *testing.T) {
 
 	validMeta := v1.WebServerConfigContextUpdateOptions[v1.CloneConfigContextMeta]{
 		WebServerOptions: v1.WebServerOptions{
-			GroupID:    0,
-			HostID:     0,
+			GroupID:    1,
+			HostID:     1,
 			ServerName: "test-bifrost",
 		},
 		TargetConfigContextOptions: v1.TargetConfigContextOptions[v1.CloneConfigContextMeta]{
@@ -748,8 +748,8 @@ func TestWebServerConfigController_Move(t *testing.T) {
 
 	invalidMeta := v1.WebServerConfigContextUpdateOptions[v1.CloneConfigContextMeta]{
 		WebServerOptions: v1.WebServerOptions{
-			GroupID:    0,
-			HostID:     0,
+			GroupID:    1,
+			HostID:     1,
 			ServerName: "",
 		},
 		TargetConfigContextOptions: v1.TargetConfigContextOptions[v1.CloneConfigContextMeta]{

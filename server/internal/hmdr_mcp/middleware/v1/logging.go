@@ -11,10 +11,13 @@ import (
 
 // LoggingMiddleware logs every method of the service.
 //
-// One line per call carries the tool name, a summary of the request without the
-// credential and without the large payloads, the duration added by methodlog
-// and the failure of the call. MCP has no transport level peer metadata, so no
-// field extractor is installed: the request of a tool is the useful context.
+// One line per call carries the tool name, a summary of the request and the
+// answer without the credential and without the large payloads, the duration
+// added by methodlog and the failure of the call. MCP has no transport level
+// peer metadata, so no field extractor is installed: the request and the key
+// fields of the answer are the useful context. Request fields are prefixed
+// with req_ and answer fields with resp_, so the direction of every value is
+// clear in the log line.
 func LoggingMiddleware(opts ...methodlogv1.Option) Middleware {
 	return func(service svcv1.Factory) svcv1.Factory {
 		return &loggingServiceFactory{service: service, opts: opts}
@@ -58,10 +61,13 @@ func (l *loggingServiceFactory) WebServerBinCMDs() svcv1.WebServerBinCMDService 
 }
 
 // logged runs one service method through the methodlog builder.
+//
+// The infos builder receives the answer of the method and runs after the call,
+// so a tool can log the key fields of its answer next to the request.
 func logged[Req, Resp any](
 	ctx context.Context,
 	tool string,
-	infos func() []interface{},
+	infos func(Resp) []interface{},
 	method func(context.Context, Req) (Resp, error),
 	req Req,
 	opts []methodlogv1.Option,
@@ -74,7 +80,7 @@ func logged[Req, Resp any](
 			return callErr
 		}).
 		AddInfos(func() []interface{} {
-			return append([]interface{}{"tool", tool}, infos()...)
+			return append([]interface{}{"tool", tool}, infos(resp)...)
 		}).
 		ResultWithError(func(err error) string {
 			if err != nil {
@@ -96,7 +102,7 @@ type loggingAgentInfoService struct {
 func (l *loggingAgentInfoService) Get(
 	ctx context.Context, req mcpapiv1.AgentInfoGetReq,
 ) (mcpapiv1.AgentInventory, error) {
-	return logged(ctx, mcpapiv1.ToolAgentInfoGet, func() []interface{} {
+	return logged(ctx, mcpapiv1.ToolAgentInfoGet, func(mcpapiv1.AgentInventory) []interface{} {
 		return nil
 	}, l.service.Get, req, l.opts)
 }
@@ -111,8 +117,8 @@ type loggingGroupService struct {
 func (l *loggingGroupService) Get(
 	ctx context.Context, req mcpapiv1.GroupGetReq,
 ) (mcpapiv1.GroupGetResp, error) {
-	return logged(ctx, mcpapiv1.ToolGroupGet, func() []interface{} {
-		return []interface{}{"groupID", req.ID}
+	return logged(ctx, mcpapiv1.ToolGroupGet, func(mcpapiv1.GroupGetResp) []interface{} {
+		return []interface{}{"req_group_id", req.ID}
 	}, l.service.Get, req, l.opts)
 }
 
@@ -120,8 +126,8 @@ func (l *loggingGroupService) Get(
 func (l *loggingGroupService) List(
 	ctx context.Context, req mcpapiv1.GroupListReq,
 ) (mcpapiv1.GroupListResp, error) {
-	return logged(ctx, mcpapiv1.ToolGroupList, func() []interface{} {
-		return []interface{}{"page", req.Page, "pageSize", req.PageSize}
+	return logged(ctx, mcpapiv1.ToolGroupList, func(mcpapiv1.GroupListResp) []interface{} {
+		return []interface{}{"req_page", req.Page, "req_page_size", req.PageSize}
 	}, l.service.List, req, l.opts)
 }
 
@@ -135,8 +141,8 @@ type loggingHostService struct {
 func (l *loggingHostService) Get(
 	ctx context.Context, req mcpapiv1.HostGetReq,
 ) (mcpapiv1.HostGetResp, error) {
-	return logged(ctx, mcpapiv1.ToolHostGet, func() []interface{} {
-		return []interface{}{"hostID", req.ID}
+	return logged(ctx, mcpapiv1.ToolHostGet, func(mcpapiv1.HostGetResp) []interface{} {
+		return []interface{}{"req_host_id", req.ID}
 	}, l.service.Get, req, l.opts)
 }
 
@@ -144,7 +150,7 @@ func (l *loggingHostService) Get(
 func (l *loggingHostService) List(
 	ctx context.Context, req mcpapiv1.HostListReq,
 ) (mcpapiv1.HostListResp, error) {
-	return logged(ctx, mcpapiv1.ToolHostList, func() []interface{} {
-		return []interface{}{"page", req.Page, "pageSize", req.PageSize}
+	return logged(ctx, mcpapiv1.ToolHostList, func(mcpapiv1.HostListResp) []interface{} {
+		return []interface{}{"req_page", req.Page, "req_page_size", req.PageSize}
 	}, l.service.List, req, l.opts)
 }
