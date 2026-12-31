@@ -18,6 +18,8 @@ import (
 	"github.com/tanganyu1114/heimdallr-reborn/server/pkg/code"
 
 	"golang.org/x/sync/singleflight"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // The documented defaults of the connectivity answer cache. They match the
@@ -115,7 +117,9 @@ type ConnectivitySettings struct {
 	// MaxEntries is the capacity of the LRU.
 	MaxEntries int
 
-	// ProbeTimeout bounds one probe.
+	// ProbeTimeout bounds one probe. The cache stops waiting for a probe
+	// that outlives this budget, even when the probe does not observe its
+	// context, so a stuck probe cannot hold a gate slot forever.
 	ProbeTimeout time.Duration
 
 	// now is the clock, which the tests drive by hand.
@@ -400,6 +404,9 @@ func (c *connectivityCache) runFlight(
 		}, nil
 	}
 
+	if err := ctx.Err(); err != nil {
+		return connectivityFlight{}, err
+	}
 	release, gateErr := c.gate.acquire(key)
 	if gateErr != nil {
 		generation = c.generationOf(serverKey)
@@ -419,7 +426,7 @@ func (c *connectivityCache) runFlight(
 	defer release()
 
 	generation = c.generationOf(serverKey)
-	info, probeErr := probe(ctx)
+	info, probeErr := c.probeWithTimeout(ctx, probe)
 	checkedAt := c.now()
 	c.remember(key, serverKey, probe, info, probeErr, checkedAt, generation, background)
 	return connectivityFlight{
@@ -562,13 +569,76 @@ func (c *connectivityCache) entryCount() int {
 func (c *connectivityCache) probeOnce(
 	ctx context.Context, key string, probe ConnectivityProbe,
 ) (metav1.ProxyServiceInfo, error) {
+	if err := ctx.Err(); err != nil {
+		var zero metav1.ProxyServiceInfo
+		return zero, err
+	}
 	release, err := c.gate.acquire(key)
 	if err != nil {
 		var zero metav1.ProxyServiceInfo
 		return zero, err
 	}
 	defer release()
-	return probe(ctx)
+	return c.probeWithTimeout(ctx, probe)
+}
+
+// probeWithTimeout runs one probe within ProbeTimeout. The cache stops waiting
+// for a probe that outlives the budget even when the probe ignores its
+// context, so a stuck probe cannot hold a gate slot or a caller forever. A
+// caller that goes away first gets its own context error back.
+func (c *connectivityCache) probeWithTimeout(
+	ctx context.Context, probe ConnectivityProbe,
+) (metav1.ProxyServiceInfo, error) {
+	var zero metav1.ProxyServiceInfo
+	if err := ctx.Err(); err != nil {
+		return zero, callerContextError(err)
+	}
+	if c.settings.ProbeTimeout <= 0 {
+		return probe(ctx)
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, c.settings.ProbeTimeout)
+	defer cancel()
+
+	type probeResult struct {
+		info     metav1.ProxyServiceInfo
+		err      error
+		panicVal interface{}
+		panicked bool
+	}
+	done := make(chan probeResult, 1)
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				done <- probeResult{panicVal: r, panicked: true}
+			}
+		}()
+		info, err := probe(probeCtx)
+		done <- probeResult{info: info, err: err}
+	}()
+
+	select {
+	case result := <-done:
+		if result.panicked {
+			panic(result.panicVal)
+		}
+		return result.info, result.err
+	case <-probeCtx.Done():
+		// Give a probe that answered right on its deadline the precedence,
+		// so its own error is not replaced by the generic timeout failure.
+		select {
+		case result := <-done:
+			if result.panicked {
+				panic(result.panicVal)
+			}
+			return result.info, result.err
+		default:
+		}
+		if err := ctx.Err(); err != nil {
+			return zero, callerContextError(err)
+		}
+		return zero, fmt.Errorf("the connectivity probe exceeded its %s timeout: %w",
+			c.settings.ProbeTimeout, context.DeadlineExceeded)
+	}
 }
 
 // live returns a fresh answer and refreshes its position in the LRU.
@@ -679,6 +749,12 @@ func (c *connectivityCache) lifetime(probeErr error) (time.Duration, bool) {
 	if probeErr == nil {
 		return c.spread(c.settings.SuccessTTL), true
 	}
+	// A caller that went away ended the wait for its own call; the probe
+	// concluded nothing about the proxied service, so its cancellation must
+	// not be served to the next caller.
+	if isCallerCancellation(probeErr) {
+		return 0, false
+	}
 	// A failure of the credential or of the request is an answer about the
 	// caller, not about the reachability of the proxied service: remembering
 	// it would deny the next caller a legitimate probe.
@@ -695,6 +771,40 @@ func (c *connectivityCache) lifetime(probeErr error) (time.Duration, bool) {
 		return c.spread(c.settings.FailureTTL), true
 	}
 	return 0, false
+}
+
+// connectivityCallerError marks a failure that comes from the caller running
+// out of time rather than from an answer of the probed service. It keeps the
+// original context error in the chain, so the caller still sees its own error.
+type connectivityCallerError struct {
+	err error
+}
+
+// Error implements error.
+func (e *connectivityCallerError) Error() string { return e.err.Error() }
+
+// Unwrap keeps the standard error chain working.
+func (e *connectivityCallerError) Unwrap() error { return e.err }
+
+// callerContextError keeps a caller side deadline distinguishable from a probe
+// timeout: after unwrapping both look like context.DeadlineExceeded, but only
+// the probe timeout says something about the proxied service. A cancellation
+// needs no wrapper, the caller cancellation check recognizes it directly.
+func callerContextError(err error) error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return &connectivityCallerError{err: err}
+	}
+	return err
+}
+
+// isCallerCancellation reports whether a failure is the caller giving up on
+// its own call rather than an answer about the proxied service.
+func isCallerCancellation(err error) bool {
+	var callerErr *connectivityCallerError
+	if errors.As(err, &callerErr) {
+		return true
+	}
+	return errors.Is(err, context.Canceled) || status.Code(err) == codes.Canceled
 }
 
 // spread applies the configured relative noise to a lifetime, so the entries
@@ -786,9 +896,9 @@ func (c *connectivityCache) sweepOnce() {
 				return
 			default:
 			}
-			probeCtx, cancel := context.WithTimeout(context.Background(), c.settings.ProbeTimeout)
-			defer cancel()
-			_, _, _ = c.getOrProbe(probeCtx, item.key, item.serverKey, item.probe, true)
+			// The cache bounds the probe itself with ProbeTimeout, so the
+			// sweep does not need a deadline of its own here.
+			_, _, _ = c.getOrProbe(context.Background(), item.key, item.serverKey, item.probe, true)
 		}(candidate)
 	}
 }
@@ -959,8 +1069,16 @@ func newConnectivityThrottledErrorWithoutDelay(format string, args ...interface{
 }
 
 // isTransportFailure reports whether a failure happened before the backend
-// answered at all: a dial failure, a timeout, a broken connection.
+// answered at all: a dial failure, a timeout, a broken connection. A caller
+// side deadline carries context.DeadlineExceeded too, so it is excluded
+// explicitly. The check also recognizes the gRPC status codes a client
+// receives when the bifrost agent is unreachable, since those failures carry
+// no net.Error.
 func isTransportFailure(err error) bool {
+	var callerErr *connectivityCallerError
+	if errors.As(err, &callerErr) {
+		return false
+	}
 	var urlErr *url.Error
 	if errors.As(err, &urlErr) {
 		return true
@@ -969,8 +1087,10 @@ func isTransportFailure(err error) bool {
 	if errors.As(err, &netErr) {
 		return true
 	}
+	if grpcCode := status.Code(err); grpcCode == codes.Unavailable || grpcCode == codes.DeadlineExceeded {
+		return true
+	}
 	return errors.Is(err, context.DeadlineExceeded) ||
-		errors.Is(err, context.Canceled) ||
 		errors.Is(err, io.EOF) ||
 		errors.Is(err, io.ErrUnexpectedEOF)
 }

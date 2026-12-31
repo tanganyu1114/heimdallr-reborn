@@ -15,6 +15,9 @@ import (
 
 	metav1 "github.com/tanganyu1114/heimdallr-reborn/server/api/heimdallr_api/v1"
 	"github.com/tanganyu1114/heimdallr-reborn/server/pkg/code"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // fakeConnectivityClock drives the lifetimes of the cached answers by hand.
@@ -227,6 +230,9 @@ func Test_connectivityCache_GetOrProbe_RemembersBackendFailuresOnly(t *testing.T
 		{name: "net error", probeErr: &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}},
 		{name: "deadline exceeded", probeErr: context.DeadlineExceeded},
 		{name: "unexpected eof", probeErr: io.ErrUnexpectedEOF},
+		{name: "grpc unavailable", probeErr: status.Error(codes.Unavailable, "connection error: desc = \"transport: Error while dialing: connection refused\"")},
+		{name: "grpc deadline exceeded", probeErr: status.Error(codes.DeadlineExceeded, "context deadline exceeded")},
+		{name: "wrapped grpc unavailable", probeErr: fmt.Errorf("connectivity check: %w", status.Error(codes.Unavailable, "transport is closing"))},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -286,6 +292,11 @@ func Test_connectivityCache_GetOrProbe_SkipsRememberingCallerFailures(t *testing
 		{name: "invalid argument", probeErr: code.WithCode(code.ErrInvalidArgument, "invalid argument")},
 		{name: "confirm required", probeErr: code.WithCode(code.ErrConfirmRequired, "confirm required")},
 		{name: "probe throttled", probeErr: code.WithCode(code.ErrProbeThrottled, "probe throttled")},
+		{name: "context canceled", probeErr: context.Canceled},
+		{name: "wrapped context canceled", probeErr: fmt.Errorf("probe: %w", context.Canceled)},
+		{name: "grpc canceled", probeErr: status.Error(codes.Canceled, "caller canceled")},
+		{name: "wrapped grpc canceled", probeErr: fmt.Errorf("connectivity check: %w", status.Error(codes.Canceled, "caller canceled"))},
+		{name: "grpc unknown application failure", probeErr: status.Error(codes.Unknown, "the config fingerprints do not match")},
 		{name: "plain failure", probeErr: errors.New("the context is not a proxy pass")},
 	}
 	for _, tt := range tests {
@@ -317,6 +328,387 @@ func Test_connectivityCache_GetOrProbe_SkipsRememberingCallerFailures(t *testing
 				t.Fatalf("the probe ran %d times, want 2", got)
 			}
 		})
+	}
+}
+
+func Test_connectivityCache_GetOrProbe_ProbeObservesProbeTimeout(t *testing.T) {
+	clock := newFakeConnectivityClock()
+	c := newTestConnectivityCache(t, connectivityTestSettings(clock, func(s *ConnectivitySettings) {
+		s.ProbeTimeout = 50 * time.Millisecond
+	}))
+
+	deadlineSeen := make(chan bool, 1)
+	var calls int32
+	observing := func(ctx context.Context) (metav1.ProxyServiceInfo, error) {
+		atomic.AddInt32(&calls, 1)
+		_, hasDeadline := ctx.Deadline()
+		deadlineSeen <- hasDeadline
+		<-ctx.Done()
+		return metav1.ProxyServiceInfo{}, ctx.Err()
+	}
+
+	_, _, err := c.GetOrProbe(context.Background(), "key-a", "server-a", observing)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("GetOrProbe() error = %v, want context.DeadlineExceeded", err)
+	}
+	if got := atomic.LoadInt32(&calls); got != 1 {
+		t.Fatalf("the probe ran %d times, want 1", got)
+	}
+	select {
+	case hasDeadline := <-deadlineSeen:
+		if !hasDeadline {
+			t.Fatal("the probe received a context without a deadline")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the probe did not start")
+	}
+}
+
+func Test_connectivityCache_GetOrProbe_BoundsProbeThatIgnoresContext(t *testing.T) {
+	clock := newFakeConnectivityClock()
+	c := newTestConnectivityCache(t, connectivityTestSettings(clock, func(s *ConnectivitySettings) {
+		s.ProbeTimeout = 50 * time.Millisecond
+		s.MaxConcurrency = 1
+		s.FailureTTL = 2 * time.Second
+	}))
+
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseProbe := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(releaseProbe)
+
+	probeReturned := make(chan struct{})
+	var probeReturnedOnce sync.Once
+	var calls int32
+	stuck := func(context.Context) (metav1.ProxyServiceInfo, error) {
+		atomic.AddInt32(&calls, 1)
+		<-release
+		probeReturnedOnce.Do(func() { close(probeReturned) })
+		return metav1.ProxyServiceInfo{ServerName: "late"}, nil
+	}
+
+	type probeOutcome struct {
+		origin Provenance
+		err    error
+	}
+	done := make(chan probeOutcome, 1)
+	go func() {
+		_, origin, err := c.GetOrProbe(context.Background(), "key-a", "server-a", stuck)
+		done <- probeOutcome{origin: origin, err: err}
+	}()
+
+	select {
+	case got := <-done:
+		if !errors.Is(got.err, context.DeadlineExceeded) {
+			t.Fatalf("GetOrProbe() error = %v, want context.DeadlineExceeded", got.err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("GetOrProbe() waited for a probe that ignores its context")
+	}
+
+	if got := atomic.LoadInt32(&calls); got != 1 {
+		t.Fatalf("the probe ran %d times, want 1", got)
+	}
+	entry := c.rememberedEntry("key-a")
+	if entry == nil || !errors.Is(entry.probeErr, context.DeadlineExceeded) {
+		t.Fatalf("the cache remembered %+v, want the timeout as a transport failure", entry)
+	}
+
+	// A timed out probe must release its gate slot even though the probe
+	// goroutine is still stuck.
+	var otherCalls int32
+	info, origin, err := c.GetOrProbe(
+		context.Background(), "key-b", "server-b", namedConnectivityProbe(&otherCalls, "other"),
+	)
+	if err != nil {
+		t.Fatalf("GetOrProbe(other target) error = %v, want the released gate slot", err)
+	}
+	if info.ServerName != "other" || origin.FromCache {
+		t.Fatalf("GetOrProbe(other target) = (%+v, %+v), want a fresh probe", info, origin)
+	}
+
+	// The timeout is remembered as a failure, so a second call inside the
+	// failure lifetime neither probes again nor waits for the stuck probe.
+	_, secondOrigin, err := c.GetOrProbe(
+		context.Background(), "key-a", "server-a", namedConnectivityProbe(&calls, "second"),
+	)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("the cached GetOrProbe() error = %v, want the remembered timeout", err)
+	}
+	if !secondOrigin.FromCache {
+		t.Fatalf("the cached GetOrProbe() origin = %+v, want a remembered failure", secondOrigin)
+	}
+	if got := atomic.LoadInt32(&calls); got != 1 {
+		t.Fatalf("the cached GetOrProbe() ran the probe, calls = %d, want 1", got)
+	}
+
+	releaseProbe()
+	select {
+	case <-probeReturned:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the timed out probe did not finish after its release")
+	}
+}
+
+func Test_connectivityCache_GetOrProbe_CallerCancellationIsNotRemembered(t *testing.T) {
+	clock := newFakeConnectivityClock()
+	c := newTestConnectivityCache(t, connectivityTestSettings(clock, func(s *ConnectivitySettings) {
+		s.ProbeTimeout = 5 * time.Second
+	}))
+
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseProbe := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(releaseProbe)
+
+	started := make(chan struct{})
+	var startedOnce sync.Once
+	probeReturned := make(chan struct{})
+	var probeReturnedOnce sync.Once
+	var calls int32
+	blocking := func(context.Context) (metav1.ProxyServiceInfo, error) {
+		atomic.AddInt32(&calls, 1)
+		startedOnce.Do(func() { close(started) })
+		<-release
+		probeReturnedOnce.Do(func() { close(probeReturned) })
+		return metav1.ProxyServiceInfo{ServerName: "canceled"}, nil
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	firstDone := make(chan error, 1)
+	go func() {
+		_, _, err := c.GetOrProbe(ctx, "key-a", "server-a", blocking)
+		firstDone <- err
+	}()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the probe did not start")
+	}
+
+	cancel()
+	select {
+	case err := <-firstDone:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("GetOrProbe() error = %v, want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("GetOrProbe() waited for a canceled caller")
+	}
+	if got := c.entryCount(); got != 0 {
+		t.Fatalf("the cache remembered %d answers of a canceled caller, want 0", got)
+	}
+
+	releaseProbe()
+	select {
+	case <-probeReturned:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the canceled probe did not finish after its release")
+	}
+
+	info, origin, err := c.GetOrProbe(
+		context.Background(), "key-a", "server-a", namedConnectivityProbe(&calls, "fresh"),
+	)
+	if err != nil {
+		t.Fatalf("GetOrProbe() after the caller cancellation error = %v", err)
+	}
+	if info.ServerName != "fresh" || origin.FromCache {
+		t.Fatalf("GetOrProbe() after the caller cancellation = (%+v, %+v), want a fresh probe", info, origin)
+	}
+	if got := atomic.LoadInt32(&calls); got != 2 {
+		t.Fatalf("the probe ran %d times, want 2", got)
+	}
+}
+
+func Test_connectivityCache_GetOrProbe_CallerDeadlineIsNotRemembered(t *testing.T) {
+	clock := newFakeConnectivityClock()
+	c := newTestConnectivityCache(t, connectivityTestSettings(clock, func(s *ConnectivitySettings) {
+		s.ProbeTimeout = 5 * time.Second
+	}))
+
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseProbe := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(releaseProbe)
+
+	started := make(chan struct{})
+	var startedOnce sync.Once
+	probeReturned := make(chan struct{})
+	var probeReturnedOnce sync.Once
+	var calls int32
+	blocking := func(context.Context) (metav1.ProxyServiceInfo, error) {
+		atomic.AddInt32(&calls, 1)
+		startedOnce.Do(func() { close(started) })
+		<-release
+		probeReturnedOnce.Do(func() { close(probeReturned) })
+		return metav1.ProxyServiceInfo{ServerName: "late"}, nil
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	firstDone := make(chan error, 1)
+	go func() {
+		_, _, err := c.GetOrProbe(ctx, "key-a", "server-a", blocking)
+		firstDone <- err
+	}()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the probe did not start")
+	}
+
+	select {
+	case err := <-firstDone:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("GetOrProbe() error = %v, want context.DeadlineExceeded", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("GetOrProbe() waited for a caller whose deadline expired")
+	}
+	if got := c.entryCount(); got != 0 {
+		t.Fatalf("the cache remembered %d answers of a caller deadline, want 0", got)
+	}
+
+	releaseProbe()
+	select {
+	case <-probeReturned:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the caller deadline probe did not finish after its release")
+	}
+
+	info, origin, err := c.GetOrProbe(
+		context.Background(), "key-a", "server-a", namedConnectivityProbe(&calls, "fresh"),
+	)
+	if err != nil {
+		t.Fatalf("GetOrProbe() after the caller deadline error = %v", err)
+	}
+	if info.ServerName != "fresh" || origin.FromCache {
+		t.Fatalf("GetOrProbe() after the caller deadline = (%+v, %+v), want a fresh probe", info, origin)
+	}
+	if got := atomic.LoadInt32(&calls); got != 2 {
+		t.Fatalf("the probe ran %d times, want 2", got)
+	}
+}
+
+func Test_connectivityCache_GetOrProbe_DisabledCacheBoundsProbeWithTimeout(t *testing.T) {
+	clock := newFakeConnectivityClock()
+	c := newTestConnectivityCache(t, connectivityTestSettings(clock, func(s *ConnectivitySettings) {
+		s.Enabled = false
+		s.ProbeTimeout = 50 * time.Millisecond
+		s.MaxConcurrency = 1
+	}))
+
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseProbe := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(releaseProbe)
+
+	probeReturned := make(chan struct{})
+	var probeReturnedOnce sync.Once
+	var calls int32
+	stuck := func(context.Context) (metav1.ProxyServiceInfo, error) {
+		atomic.AddInt32(&calls, 1)
+		<-release
+		probeReturnedOnce.Do(func() { close(probeReturned) })
+		return metav1.ProxyServiceInfo{ServerName: "late"}, nil
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := c.GetOrProbe(context.Background(), "key-a", "server-a", stuck)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("GetOrProbe() error = %v, want context.DeadlineExceeded", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("GetOrProbe() waited for a disabled cache probe that ignores its context")
+	}
+	if got := atomic.LoadInt32(&calls); got != 1 {
+		t.Fatalf("the probe ran %d times, want 1", got)
+	}
+	if got := c.entryCount(); got != 0 {
+		t.Fatalf("the disabled cache remembered %d answers, want 0", got)
+	}
+
+	// A timed out probe must release its gate slot even without the cache.
+	var otherCalls int32
+	info, origin, err := c.GetOrProbe(
+		context.Background(), "key-b", "server-b", namedConnectivityProbe(&otherCalls, "other"),
+	)
+	if err != nil {
+		t.Fatalf("GetOrProbe(other target) error = %v, want the released gate slot", err)
+	}
+	if info.ServerName != "other" || origin.FromCache {
+		t.Fatalf("GetOrProbe(other target) = (%+v, %+v), want a fresh probe", info, origin)
+	}
+
+	releaseProbe()
+	select {
+	case <-probeReturned:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the timed out probe did not finish after its release")
+	}
+}
+
+func Test_connectivityCache_GetOrProbe_PropagatesProbePanic(t *testing.T) {
+	clock := newFakeConnectivityClock()
+	c := newTestConnectivityCache(t, connectivityTestSettings(clock, func(s *ConnectivitySettings) {
+		s.MaxConcurrency = 1
+	}))
+
+	probePanic := errors.New("probe exploded")
+	var calls int32
+	panicking := func(context.Context) (metav1.ProxyServiceInfo, error) {
+		atomic.AddInt32(&calls, 1)
+		panic(probePanic)
+	}
+
+	func() {
+		defer func() {
+			recovered := recover()
+			if recovered == nil {
+				t.Fatal("GetOrProbe() did not propagate the probe panic")
+			}
+			err, ok := recovered.(error)
+			if !ok || !errors.Is(err, probePanic) {
+				t.Fatalf("GetOrProbe() recovered %v, want the probe panic", recovered)
+			}
+		}()
+		_, _, _ = c.GetOrProbe(context.Background(), "key-a", "server-a", panicking)
+	}()
+
+	if got := atomic.LoadInt32(&calls); got != 1 {
+		t.Fatalf("the probe ran %d times, want 1", got)
+	}
+	if got := c.entryCount(); got != 0 {
+		t.Fatalf("the cache remembered %d answers after a probe panic, want 0", got)
+	}
+
+	// The panic must release the gate slot and leave no stuck flight behind.
+	var otherCalls int32
+	info, origin, err := c.GetOrProbe(
+		context.Background(), "key-b", "server-b", namedConnectivityProbe(&otherCalls, "other"),
+	)
+	if err != nil {
+		t.Fatalf("GetOrProbe(other target) error = %v, want the released gate slot", err)
+	}
+	if info.ServerName != "other" || origin.FromCache {
+		t.Fatalf("GetOrProbe(other target) = (%+v, %+v), want a fresh probe", info, origin)
+	}
+	info, origin, err = c.GetOrProbe(
+		context.Background(), "key-a", "server-a", namedConnectivityProbe(&calls, "after"),
+	)
+	if err != nil {
+		t.Fatalf("GetOrProbe() after the probe panic error = %v", err)
+	}
+	if info.ServerName != "after" || origin.FromCache {
+		t.Fatalf("GetOrProbe() after the probe panic = (%+v, %+v), want a fresh probe", info, origin)
+	}
+	if got := atomic.LoadInt32(&calls); got != 2 {
+		t.Fatalf("the probe ran %d times, want 2", got)
 	}
 }
 
