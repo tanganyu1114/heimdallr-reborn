@@ -167,6 +167,33 @@ func NewProxyServiceInfoView(info apiv1.ProxyServiceInfo) mcpapiv1.ProxyServiceI
 		ProxyAddress:        newProxiedAddressesView(info.ProxyAddress),
 		ProxyServiceComment: info.ProxyServiceComment,
 		ContextPos:          NewContextPositionView(info.ContextPos),
+		ProxyTLSClient:      newProxyTLSClientView(info.ProxyTLSClient),
+		ServerTLS:           newServerTLSView(info.ServerTLS),
+	}
+}
+
+// newProxyTLSClientView projects the client side mutual TLS summary of one
+// proxied service.
+func newProxyTLSClientView(cfg *apiv1.ProxyTLSClientConfig) *mcpapiv1.ProxyTLSClientView {
+	if cfg == nil {
+		return nil
+	}
+	return &mcpapiv1.ProxyTLSClientView{
+		Enabled:        cfg.Enabled,
+		Certificate:    cfg.Certificate,
+		CertificateKey: cfg.CertificateKey,
+	}
+}
+
+// newServerTLSView projects the server TLS summary of one proxied service.
+func newServerTLSView(cfg *apiv1.ServerTLSConfig) *mcpapiv1.ServerTLSView {
+	if cfg == nil {
+		return nil
+	}
+	return &mcpapiv1.ServerTLSView{
+		Enabled:        cfg.Enabled,
+		Certificate:    cfg.Certificate,
+		CertificateKey: cfg.CertificateKey,
 	}
 }
 

@@ -98,6 +98,26 @@ type ProxyServiceInfoView struct {
 	ProxyAddress        []ProxiedAddressView `json:"proxy-address" jsonschema:"the addresses the proxy target resolves to, with their connectivity state\n\n中文：代理目标解析出的地址及其连通性状态"`
 	ProxyServiceComment string               `json:"proxy-service-comment" jsonschema:"the comment describing the proxied service\n\n中文：描述该反向代理服务的注释"`
 	ContextPos          ContextPositionView  `json:"context-pos" jsonschema:"the position of the proxy_pass in the configuration\n\n中文：proxy_pass 在配置中的位置"`
+	ProxyTLSClient      *ProxyTLSClientView  `json:"proxy-tls-client,omitempty" jsonschema:"the summary of the client side mutual TLS of the proxied service, requesting a client certificate from the upstream\n\n中文：该反向代理服务的客户端双向 TLS 摘要，即向上游出示客户端证书的配置"`
+	ServerTLS           *ServerTLSView       `json:"server-tls,omitempty" jsonschema:"the summary of the HTTPS configuration of the server the proxied service belongs to\n\n中文：该反向代理服务所属 server 的 HTTPS 配置摘要"`
+}
+
+// ProxyTLSClientView is the summary of the client side mutual TLS of one
+// proxied service: only whether it is enabled and the certificate and key file
+// paths, every other proxy_ssl_* directive is ignored.
+type ProxyTLSClientView struct {
+	Enabled        bool     `json:"enabled" jsonschema:"whether the client side mutual TLS is enabled\n\n中文：是否启用客户端双向 TLS"`
+	Certificate    []string `json:"certificate,omitempty" jsonschema:"the client certificate file paths of the proxy_ssl_certificate directives, in declaration order\n\n中文：proxy_ssl_certificate 指令声明的客户端证书文件路径列表，按声明顺序排列"`
+	CertificateKey []string `json:"certificate-key,omitempty" jsonschema:"the client key file paths of the proxy_ssl_certificate_key directives, in declaration order\n\n中文：proxy_ssl_certificate_key 指令声明的客户端私钥文件路径列表，按声明顺序排列"`
+}
+
+// ServerTLSView is the summary of the HTTPS configuration of one server: only
+// whether HTTPS is enabled and the certificate and key file paths, every other
+// ssl_* directive is ignored.
+type ServerTLSView struct {
+	Enabled        bool     `json:"enabled" jsonschema:"whether the server serves HTTPS\n\n中文：该 server 是否启用 HTTPS"`
+	Certificate    []string `json:"certificate,omitempty" jsonschema:"the server certificate file paths of the ssl_certificate directives, in declaration order\n\n中文：ssl_certificate 指令声明的服务端证书文件路径列表，按声明顺序排列"`
+	CertificateKey []string `json:"certificate-key,omitempty" jsonschema:"the server key file paths of the ssl_certificate_key directives, in declaration order\n\n中文：ssl_certificate_key 指令声明的服务端私钥文件路径列表，按声明顺序排列"`
 }
 
 // ProxiedAddressView is one address a proxy_pass resolves to.

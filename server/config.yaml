@@ -4,6 +4,19 @@ captcha:
   img-height: 80
 casbin:
   model-path: ./resource/rbac_model.conf
+connectivity:
+  enabled: true
+  success-ttl: 30s
+  failure-ttl: 5s
+  jitter: 0.1
+  stale-tolerance: 1m
+  min-interval: 5s
+  max-concurrency: 4
+  sweep-interval: 30s
+  hot-window: 5m
+  max-refresh-per-tick: 32
+  max-entries: 1024
+  probe-timeout: 5s
 email:
   to: xxx@qq.com
   port: 465

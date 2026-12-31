@@ -57,6 +57,34 @@ func proxyServiceInfoView(info mcpapiv1.ProxyServiceInfoView) wirev1.ProxyServic
 			Config:         info.ContextPos.Config,
 			ContextPosPath: info.ContextPos.ContextPosPath,
 		},
+		ProxyTLSClient: proxyTLSClientView(info.ProxyTLSClient),
+		ServerTLS:      serverTLSView(info.ServerTLS),
+	}
+}
+
+// proxyTLSClientView converts the client side mutual TLS summary of one proxied
+// service to its wire form.
+func proxyTLSClientView(cfg *mcpapiv1.ProxyTLSClientView) *wirev1.ProxyTLSClientView {
+	if cfg == nil {
+		return nil
+	}
+	return &wirev1.ProxyTLSClientView{
+		Enabled:        cfg.Enabled,
+		Certificate:    cfg.Certificate,
+		CertificateKey: cfg.CertificateKey,
+	}
+}
+
+// serverTLSView converts the server TLS summary of one proxied service to its
+// wire form.
+func serverTLSView(cfg *mcpapiv1.ServerTLSView) *wirev1.ServerTLSView {
+	if cfg == nil {
+		return nil
+	}
+	return &wirev1.ServerTLSView{
+		Enabled:        cfg.Enabled,
+		Certificate:    cfg.Certificate,
+		CertificateKey: cfg.CertificateKey,
 	}
 }
 

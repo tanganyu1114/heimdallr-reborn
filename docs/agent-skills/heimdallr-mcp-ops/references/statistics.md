@@ -39,10 +39,14 @@
 | `proxy-address` | ProxiedAddressView[] | 代理目标解析出的地址列表 |
 | `proxy-service-comment` | string | 描述该服务的注释 |
 | `context-pos` | object | `{"config": "<文件>", "context-pos-path": [<索引路径>]}`，proxy_pass 在配置中的位置；`context-pos-path` 非空，始终指向 `proxy_pass` 上下文，可作为 `context_pos_path` 传给 `web_server_statistics_connectivity_check` |
+| `proxy-tls-client` | object | 反向代理客户端双向 TLS 摘要（`proxy-tls-client`：`enabled`、`certificate`、`certificate-key`），上游 mTLS 配置摘要，始终存在 |
+| `server-tls` | object | 所属 server 的 HTTPS 配置摘要（`server-tls`：`enabled`、`certificate`、`certificate-key`），始终存在 |
 
 `ProxiedAddressView`：`domain-name`（string）、`port`（uint16）、`sockets`（SocketView[]）、`resolve-err`（ResolveErrorView，可为空/省略）。
 `SocketView`：`ipv4`（string）、`port`（uint16）、`tcp-connectivity`（int）、`udp-connectivity`（int）。
 `ResolveErrorView`：`message`、`error`、`code`（均可省略，`code` 为数字错误码）。
+
+`proxy-tls-client` / `server-tls` 均为摘要，只含 `enabled`（bool，是否启用）与 `certificate` / `certificate-key`（string[]，`proxy_ssl_certificate`/`proxy_ssl_certificate_key` 或 `ssl_certificate`/`ssl_certificate_key` 声明的 crt/key 文件路径，按声明顺序，未启用或未声明时为空并省略），其余 TLS 指令（如 `verify`、`protocols`、`ciphers`）不输出；`server-tls` 仅 HTTP server 有效，stream server 恒为 `enabled=false` 的空摘要。
 
 ### 连通性状态码
 
@@ -65,6 +69,7 @@
   - `checked-at`（string）：本次答案所依据探测的真实执行时间，RFC3339 UTC。
 - 读取 `cached=true` 表示答案可能最多旧一个成功 TTL：编排回答时应说明“为缓存结果”，区分“上游不可达”与“上游曾经不可达”。
 - 默认缓存参数（可由部署配置调整）：成功 TTL 30s、失败 TTL 5s；探测最小间隔 5s（跨调用方计数）、并发上限 4；配置写成功后相关服务的缓存自动失效。
+- 连通性字段与 `_meta` 语义未随 TLS 摘要字段变化：`ProxyServiceInfoView` 不新增连通性字段，缓存只影响 socket 已有的 `tcp-connectivity` / `udp-connectivity` 取值。
 
 ### 位置字段映射
 
@@ -108,6 +113,8 @@ context-pos["context-pos-path"] -> context_pos_path
 
 按文件产物报告：说明 `file-name`、保存路径与简短摘要；`workbook` 的 base64 仅用于解码落盘，不贴入回答；写入磁盘前按既有流程确认路径与用户意愿。
 
+工作簿固定 12 列：原有 8 列（反向代理服务描述、名称、侦听端口、路由路径、特殊判断条件、被反向代理原始 URL、协议、地址集）与 4 个 TLS 列（反向代理mTLS客户端证书、反向代理mTLS客户端私钥、服务端HTTPS证书、服务端HTTPS私钥）；TLS 列取 `proxy-tls-client` / `server-tls` 的路径，多证书按换行拼接，未启用或无内容写 `-`。导出只读取配置，不触发连通性探测。
+
 ### Mermaid 拓扑（可选）
 
 仅在用户明确要求关系图、节点较少（建议不超过约 20 个）且确认客户端支持 Mermaid 时作为补充展示，并同时提供文本/表格降级；其余边界见 SKILL.md“Mermaid 与富文本边界”：
@@ -124,20 +131,20 @@ flowchart LR
 ### web_server_statistics_get_proxy_service_info
 
 - 入参：目标三元组（`group_id`、`host_id`、`server_name`）。
-- 出参：`{"items": ProxyServiceInfoView[]}`。
+- 出参：`{"items": ProxyServiceInfoView[]}`（含 `proxy-tls-client`、`server-tls` 摘要）。
 - 空清单：配置中无代理服务时 `items` 为空数组；无配置/后端失败时为 `IsError` 错误帧（如 `140401`）。
 
 ### web_server_statistics_connectivity_check
 
 - 入参：目标三元组 + `config`（string，必填，来自 `context-pos.config`）+ `context_pos_path`（int[]，必填，来自 `context-pos["context-pos-path"]`；必须指向 `proxy_pass` 上下文，空数组 `[]` 会解析到文件根并因类型不匹配而失败；字段不可省略，缺失会在 MCP schema 层以 `InvalidParams` `-32602` 被拒绝）。
-- 出参：`{"info": ProxyServiceInfoView}`（被探测的服务，`proxy-address` 中携带最新连通性状态）。
+- 出参：`{"info": ProxyServiceInfoView}`（被探测的服务，`proxy-address` 中携带最新连通性状态，含 `proxy-tls-client` 与 `server-tls` 摘要）。
 - `_meta`：`server`、`cached`、`stale`、`checked-at`（含义见“缓存与 `_meta`”）。
 
 ### web_server_statistics_export_proxy_service_info
 
 - 入参：目标三元组。
 - 出参：`{"file-name": "proxy-services-<serverName>-<时间戳>.xlsx", "workbook": "<标准 base64 的 xlsx 工作簿>"}`。
-- 说明：`file-name` 由服务端生成，形如 `proxy-services-<serverName>-<20060102T150405>.xlsx`；前端页面另行拼接 `proxy_service_<group>_<host>_<service>_<ts>.xlsx` 仅作页面展示对照，MCP 编排直接采用响应的 `file-name`。
+- 说明：`file-name` 由服务端生成，形如 `proxy-services-<serverName>-<20060102T150405>.xlsx`；前端页面另行拼接 `proxy_service_<group>_<host>_<service>_<ts>.xlsx` 仅作页面展示对照，MCP 编排直接采用响应的 `file-name`；工作簿含 8 基础列 + 4 个 TLS 路径列（见“导出工作簿”）。
 - `workbook` 为空或后端失败时返回错误帧（如 `140401`）。
 
 ## 编排步骤
@@ -199,6 +206,16 @@ flowchart LR
       "context-pos": {
         "config": "nginx.conf",
         "context-pos-path": [8, 12, 0]
+      },
+      "proxy-tls-client": {
+        "enabled": true,
+        "certificate": ["/etc/nginx/certs/upstream-client.crt"],
+        "certificate-key": ["/etc/nginx/certs/upstream-client.key"]
+      },
+      "server-tls": {
+        "enabled": true,
+        "certificate": ["/etc/nginx/certs/web-a.crt"],
+        "certificate-key": ["/etc/nginx/certs/web-a.key"]
       }
     }
   ]

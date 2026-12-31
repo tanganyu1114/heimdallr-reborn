@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	v1 "github.com/tanganyu1114/heimdallr-reborn/server/api/heimdallr_api/v1"
 	"github.com/tanganyu1114/heimdallr-reborn/server/global"
@@ -170,6 +171,8 @@ func httpServerProxyBriefHandlerPipe() *proxyServiceInfoHandlerPipe {
 						if len(srvComment) > 0 {
 							proxySvcInfo.TmpComments = append(proxySvcInfo.TmpComments, srvComment)
 						}
+						proxySvcInfo.ServerTLS = collectServerTLS(srvPos.Target(), httpCtx)
+						proxySvcInfo.ProxyTLSClient = &v1.ProxyTLSClientConfig{}
 
 						out = append(out, proxySvcInfo)
 
@@ -269,6 +272,7 @@ func httpPPProxyBriefHandlerPipe() *proxyServiceInfoHandlerPipe {
 						proxySvcInfo.ProxyProtocol = strings.ToUpper(proxyPass.Protocol)
 						proxySvcInfo.ProxyAddress = proxyPass.Addresses
 						proxySvcInfo.ProxyServiceComment = strings.Join(proxySvcInfo.TmpComments, "\t|\t")
+						proxySvcInfo.ProxyTLSClient = collectProxyTLSClient(ppFatherCtx)
 
 						out = append(out, proxySvcInfo)
 
@@ -296,6 +300,8 @@ func streamServerProxyBriefHandlerPipe() *proxyServiceInfoHandlerPipe {
 						if len(srvComment) > 0 {
 							proxySvcInfo.TmpComments = append(proxySvcInfo.TmpComments, srvComment)
 						}
+						proxySvcInfo.ServerTLS = &v1.ServerTLSConfig{}
+						proxySvcInfo.ProxyTLSClient = &v1.ProxyTLSClientConfig{}
 
 						out = append(out, proxySvcInfo)
 
@@ -331,6 +337,7 @@ func streamPPProxyBriefHandlerPipe() *proxyServiceInfoHandlerPipe {
 						proxySvcInfo.ProxyProtocol = "TCP/UDP"
 						proxySvcInfo.ProxyAddress = proxyPass.Addresses
 						proxySvcInfo.ProxyServiceComment = strings.Join(proxySvcInfo.TmpComments, "\t|\t")
+						proxySvcInfo.ProxyTLSClient = collectProxyTLSClient(ppFatherCtx)
 
 						out = append(out, proxySvcInfo)
 
@@ -349,6 +356,10 @@ type webServerStatisticsStore struct {
 }
 
 func (w *webServerStatisticsStore) ConnectivityCheckOfProxyService(ctx context.Context, opts v1.WebServerOptions, proxyPassPos v1.ConfigContextPos) (info v1.ProxyServiceInfo, err error) {
+	info = v1.ProxyServiceInfo{
+		ProxyTLSClient: &v1.ProxyTLSClientConfig{},
+		ServerTLS:      &v1.ServerTLSConfig{},
+	}
 	bc, err := w.bm.GetBifrostClient(opts)
 	if err != nil {
 		return
@@ -398,6 +409,8 @@ func (w *webServerStatisticsStore) ConnectivityCheckOfProxyService(ctx context.C
 	}
 
 	info.ContextPos = proxyPassPos
+	info.ProxyTLSClient = collectProxyTLSClient(proxyPassCtx.Father())
+	info.ServerTLS = collectServerTLSForProxyPass(proxyPassCtx)
 
 	return
 }
@@ -431,33 +444,42 @@ func (w *webServerStatisticsStore) ExportProxyServiceInfoToExcel(ctx context.Con
 		return nil, err
 	}
 
-	// 创建 Excel 文件
+	return RenderProxyServiceInfoExcel(proxies)
+}
+
+var proxyServiceExcelHeaders = []string{
+	"反向代理服务描述",
+	"反向代理服务名称",
+	"反向代理服务侦听端口",
+	"反向代理路由路径",
+	"特殊判断条件",
+	"被反向代理原始 URL",
+	"被反向代理协议",
+	"被反向代理地址集",
+	"反向代理mTLS客户端证书",
+	"反向代理mTLS客户端私钥",
+	"服务端HTTPS证书",
+	"服务端HTTPS私钥",
+}
+
+// RenderProxyServiceInfoExcel renders the proxied services as a workbook with
+// dynamic columns: the eight base columns plus the four TLS summary path
+// columns. No connectivity probing is triggered here.
+func RenderProxyServiceInfoExcel(proxies []v1.ProxyServiceInfo) ([]byte, error) {
 	f := excelize.NewFile()
 	defer func() {
-		if err := f.Close(); err != nil {
-			return
-		}
+		_ = f.Close()
 	}()
 
-	// 设置工作表名称
 	sheetName := "代理服务信息"
 	f.SetSheetName("Sheet1", sheetName)
 
-	// 设置表头
-	headers := []string{
-		"反向代理服务描述",
-		"反向代理服务名称",
-		"反向代理服务侦听端口",
-		"反向代理路由路径",
-		"特殊判断条件",
-		"被反向代理原始 URL",
-		"被反向代理协议",
-		"被反向代理地址集",
-	}
-
+	headers := proxyServiceExcelHeaders
 	for i, header := range headers {
 		cell, _ := excelize.CoordinatesToCellName(i+1, 1)
-		f.SetCellValue(sheetName, cell, header)
+		if err := f.SetCellValue(sheetName, cell, header); err != nil {
+			return nil, err
+		}
 	}
 
 	// 创建自动换行样式（包含垂直居中和文本缩进）
@@ -472,99 +494,50 @@ func (w *webServerStatisticsStore) ExportProxyServiceInfoToExcel(ctx context.Con
 		return nil, err
 	}
 
-	// 填充数据，并记录每列的最大长度
-	colMaxLen := make([]int, len(headers)) // 记录每列的最大字符数
+	colMaxLen := make([]int, len(headers))
+	for i, header := range headers {
+		colMaxLen[i] = textDisplayWidth(header)
+	}
+
 	for rowIdx, info := range proxies {
 		rowNum := rowIdx + 2 // 从第 2 行开始（第 1 行是表头）
-
-		// 代理服务描述
-		cell, _ := excelize.CoordinatesToCellName(1, rowNum)
-		f.SetCellValue(sheetName, cell, info.ProxyServiceComment)
-		f.SetCellStyle(sheetName, cell, cell, wrapStyle)
-		if len(info.ProxyServiceComment) > colMaxLen[0] {
-			colMaxLen[0] = len(info.ProxyServiceComment)
+		values := []interface{}{
+			info.ProxyServiceComment,
+			info.ServerName,
+			info.ServerPort,
+			info.Location,
+			info.IfCondition,
+			info.ProxyOriginalURL,
+			info.ProxyProtocol,
+			formatProxyAddresses(info.ProxyAddress),
+			formatTLSValue(proxyTLSClientCertificateValues(info.ProxyTLSClient)),
+			formatTLSValue(proxyTLSClientCertificateKeyValues(info.ProxyTLSClient)),
+			formatTLSValue(serverTLSCertificateValues(info.ServerTLS)),
+			formatTLSValue(serverTLSCertificateKeyValues(info.ServerTLS)),
 		}
-
-		// 服务器名称
-		cell, _ = excelize.CoordinatesToCellName(2, rowNum)
-		f.SetCellValue(sheetName, cell, info.ServerName)
-		f.SetCellStyle(sheetName, cell, cell, wrapStyle)
-		if len(info.ServerName) > colMaxLen[1] {
-			colMaxLen[1] = len(info.ServerName)
-		}
-
-		// 服务器端口
-		portStr := fmt.Sprintf("%d", info.ServerPort)
-		cell, _ = excelize.CoordinatesToCellName(3, rowNum)
-		f.SetCellValue(sheetName, cell, info.ServerPort)
-		f.SetCellStyle(sheetName, cell, cell, wrapStyle)
-		if len(portStr) > colMaxLen[2] {
-			colMaxLen[2] = len(portStr)
-		}
-
-		// 位置
-		cell, _ = excelize.CoordinatesToCellName(4, rowNum)
-		f.SetCellValue(sheetName, cell, info.Location)
-		f.SetCellStyle(sheetName, cell, cell, wrapStyle)
-		if len(info.Location) > colMaxLen[3] {
-			colMaxLen[3] = len(info.Location)
-		}
-
-		// IF 条件
-		cell, _ = excelize.CoordinatesToCellName(5, rowNum)
-		f.SetCellValue(sheetName, cell, info.IfCondition)
-		f.SetCellStyle(sheetName, cell, cell, wrapStyle)
-		if len(info.IfCondition) > colMaxLen[4] {
-			colMaxLen[4] = len(info.IfCondition)
-		}
-
-		// 代理原始 URL
-		cell, _ = excelize.CoordinatesToCellName(6, rowNum)
-		f.SetCellValue(sheetName, cell, info.ProxyOriginalURL)
-		f.SetCellStyle(sheetName, cell, cell, wrapStyle)
-		if len(info.ProxyOriginalURL) > colMaxLen[5] {
-			colMaxLen[5] = len(info.ProxyOriginalURL)
-		}
-
-		// 代理协议
-		cell, _ = excelize.CoordinatesToCellName(7, rowNum)
-		f.SetCellValue(sheetName, cell, info.ProxyProtocol)
-		f.SetCellStyle(sheetName, cell, cell, wrapStyle)
-		if len(info.ProxyProtocol) > colMaxLen[6] {
-			colMaxLen[6] = len(info.ProxyProtocol)
-		}
-
-		// 代理地址
-		// 预分配切片容量，避免多次内存重新分配
-		addresses := make([]string, 0, len(info.ProxyAddress))
-		for _, addr := range info.ProxyAddress {
-			sockets := make([]string, 0, len(addr.Sockets))
-			for _, socket := range addr.Sockets {
-				sockets = append(sockets, fmt.Sprintf("%s:%d", socket.IPv4, socket.Port))
+		for colIdx, value := range values {
+			cell, _ := excelize.CoordinatesToCellName(colIdx+1, rowNum)
+			if err := f.SetCellValue(sheetName, cell, value); err != nil {
+				return nil, err
 			}
-			addresses = append(addresses, fmt.Sprintf("%s:%d(%s)", addr.DomainName, addr.Port, strings.Join(sockets, ", ")))
-		}
-		addressStr := strings.Join(addresses, "\n")
-		cell, _ = excelize.CoordinatesToCellName(8, rowNum)
-		f.SetCellValue(sheetName, cell, addressStr)
-		f.SetCellStyle(sheetName, cell, cell, wrapStyle)
-		if len(addressStr) > colMaxLen[7] {
-			colMaxLen[7] = len(addressStr)
+			if err := f.SetCellStyle(sheetName, cell, cell, wrapStyle); err != nil {
+				return nil, err
+			}
+			text, ok := value.(string)
+			if !ok {
+				text = fmt.Sprint(value)
+			}
+			if width := textDisplayWidth(text); width > colMaxLen[colIdx] {
+				colMaxLen[colIdx] = width
+			}
 		}
 	}
 
 	// 设置自适应列宽（根据实际数据长度 + 表头长度）
-	colLetters := []string{"A", "B", "C", "D", "E", "F", "G", "H"}
-	for i, colLetter := range colLetters {
-		// 计算该列的最大宽度：取表头和数据的最大长度
-		maxLen := len(headers[i])
-		if colMaxLen[i] > maxLen {
-			maxLen = colMaxLen[i]
-		}
-
+	for i := range headers {
+		maxLen := colMaxLen[i]
 		// 设置列宽：基础宽度 + 额外缓冲空间（每个字符约 0.7 个 Excel 宽度单位）
 		// 最小宽度 20，最大宽度 50
-		// 设置上限确保换行效果不会导致列过窄
 		width := float64(maxLen)*0.7 + 3
 		if width < 20 {
 			width = 20
@@ -573,7 +546,13 @@ func (w *webServerStatisticsStore) ExportProxyServiceInfoToExcel(ctx context.Con
 			width = 50
 		}
 
-		f.SetColWidth(sheetName, colLetter, colLetter, width)
+		colLetter, err := excelize.ColumnNumberToName(i + 1)
+		if err != nil {
+			return nil, err
+		}
+		if err := f.SetColWidth(sheetName, colLetter, colLetter, width); err != nil {
+			return nil, err
+		}
 	}
 
 	// 将 Excel 文件写入字节数组
@@ -583,6 +562,73 @@ func (w *webServerStatisticsStore) ExportProxyServiceInfoToExcel(ctx context.Con
 	}
 
 	return buf.Bytes(), nil
+}
+
+func textDisplayWidth(s string) int {
+	max := 0
+	for _, line := range strings.Split(s, "\n") {
+		if width := utf8.RuneCountInString(line); width > max {
+			max = width
+		}
+	}
+	return max
+}
+
+func formatProxyAddresses(addresses []local.ProxiedAddress) string {
+	// 预分配切片容量，避免多次内存重新分配
+	result := make([]string, 0, len(addresses))
+	for _, addr := range addresses {
+		sockets := make([]string, 0, len(addr.Sockets))
+		for _, socket := range addr.Sockets {
+			if socket == nil {
+				continue
+			}
+			sockets = append(sockets, fmt.Sprintf("%s:%d", socket.IPv4, socket.Port))
+		}
+		result = append(result, fmt.Sprintf("%s:%d(%s)", addr.DomainName, addr.Port, strings.Join(sockets, ", ")))
+	}
+	return strings.Join(result, "\n")
+}
+
+func proxyTLSClientCertificateValues(c *v1.ProxyTLSClientConfig) []string {
+	if c == nil {
+		return nil
+	}
+	return c.Certificate
+}
+
+func proxyTLSClientCertificateKeyValues(c *v1.ProxyTLSClientConfig) []string {
+	if c == nil {
+		return nil
+	}
+	return c.CertificateKey
+}
+
+func serverTLSCertificateValues(c *v1.ServerTLSConfig) []string {
+	if c == nil {
+		return nil
+	}
+	return c.Certificate
+}
+
+func serverTLSCertificateKeyValues(c *v1.ServerTLSConfig) []string {
+	if c == nil {
+		return nil
+	}
+	return c.CertificateKey
+}
+
+func formatTLSValue(values []string) string {
+	filtered := make([]string, 0, len(values))
+	for _, value := range values {
+		if value = strings.TrimSpace(value); value != "" {
+			filtered = append(filtered, value)
+		}
+	}
+	if len(filtered) == 0 {
+		return "-"
+	}
+	return strings.Join(filtered, "\n")
 }
 
 func getCommentInfo(pos nginx_context.Pos) string {

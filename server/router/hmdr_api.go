@@ -31,7 +31,7 @@ func InitPublicHeimdallrApi(rg *gin.RouterGroup) {
 }
 
 func InitPrivateHeimdallrApi(rg *gin.RouterGroup) {
-	storeIns := cachestore.GetCacheStore(bifrostsstore.GetBifrostsStore(), time.Minute)
+	storeIns := cachestore.GetCacheStore(bifrostsstore.GetBifrostsStore(), time.Minute, connectivityCacheSettings())
 	svcIns := loggingsvc.NewService(bifrostssvc.NewService(storeIns))
 	agentRoutes := rg.Group("agent").Use(middleware.OperationRecord())
 	{

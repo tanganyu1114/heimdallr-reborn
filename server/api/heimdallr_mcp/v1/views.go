@@ -100,6 +100,26 @@ type ProxyServiceInfoView struct {
 	ProxyAddress        []ProxiedAddressView `json:"proxy-address"`
 	ProxyServiceComment string               `json:"proxy-service-comment"`
 	ContextPos          ContextPositionView  `json:"context-pos"`
+	ProxyTLSClient      *ProxyTLSClientView  `json:"proxy-tls-client,omitempty"`
+	ServerTLS           *ServerTLSView       `json:"server-tls,omitempty"`
+}
+
+// ProxyTLSClientView is the summary of the client side mutual TLS of one
+// proxied service: only whether it is enabled and the certificate and key file
+// paths, every other proxy_ssl_* directive is ignored.
+type ProxyTLSClientView struct {
+	Enabled        bool     `json:"enabled"`
+	Certificate    []string `json:"certificate,omitempty"`
+	CertificateKey []string `json:"certificate-key,omitempty"`
+}
+
+// ServerTLSView is the summary of the HTTPS configuration of one server: only
+// whether HTTPS is enabled and the certificate and key file paths, every other
+// ssl_* directive is ignored.
+type ServerTLSView struct {
+	Enabled        bool     `json:"enabled"`
+	Certificate    []string `json:"certificate,omitempty"`
+	CertificateKey []string `json:"certificate-key,omitempty"`
 }
 
 // ProxiedAddressView is one address a proxy_pass resolves to.

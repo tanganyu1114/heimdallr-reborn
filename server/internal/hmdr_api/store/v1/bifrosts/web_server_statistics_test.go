@@ -3,6 +3,7 @@ package bifrosts
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -42,61 +43,137 @@ func Test_webServerStatisticsStore_GetProxyServiceInfo(t *testing.T) {
 			fields: fields{bm: mockBifrostsManager},
 			args:   args{opts: webSrvOpts},
 			want: []v1.ProxyServiceInfo{
-				{"test1.com", 80, "/test1-location", "", "http://right_proxy", "", "HTTP",
-					[]local.ProxiedAddress{{"right_proxy", 80, []*local.Socket{}, local.ToJSONError(nil)}},
-					"test inline comments", []string{"test inline comments"},
-					v1.ConfigContextPos{"C:\\config_test\\conf.d\\location.conf", []int{0, 1}}},
-				{"test1.com", 80, "/test1-location", "($http_api_name != '')", "http://wrong_proxy", "", "HTTP",
-					[]local.ProxiedAddress{{"wrong_proxy", 80, []*local.Socket{}, local.ToJSONError(nil)}},
-					"", []string{},
-					v1.ConfigContextPos{"C:\\config_test\\conf.d\\location.conf", []int{0, 0, 0}}},
-				{"test1.com", 80, "/test-to-baidu", "", "https://www.baidu.com", "", "HTTPS",
-					[]local.ProxiedAddress{{"www.baidu.com", 443, []*local.Socket{{"183.240.99.58", 443, bifrostv1.NetUnknown, bifrostv1.NetUnknown},
+				{
+					ServerName:          "test1.com",
+					ServerPort:          80,
+					Location:            "/test1-location",
+					ProxyOriginalURL:    "http://right_proxy",
+					ProxyProtocol:       "HTTP",
+					ProxyAddress:        []local.ProxiedAddress{{"right_proxy", 80, []*local.Socket{}, local.ToJSONError(nil)}},
+					ProxyServiceComment: "test inline comments",
+					TmpComments:         []string{"test inline comments"},
+					ContextPos:          v1.ConfigContextPos{"C:\\config_test\\conf.d\\location.conf", []int{0, 1}},
+				},
+				{
+					ServerName:       "test1.com",
+					ServerPort:       80,
+					Location:         "/test1-location",
+					IfCondition:      "($http_api_name != '')",
+					ProxyOriginalURL: "http://wrong_proxy",
+					ProxyProtocol:    "HTTP",
+					ProxyAddress:     []local.ProxiedAddress{{"wrong_proxy", 80, []*local.Socket{}, local.ToJSONError(nil)}},
+					TmpComments:      []string{},
+					ContextPos:       v1.ConfigContextPos{"C:\\config_test\\conf.d\\location.conf", []int{0, 0, 0}},
+				},
+				{
+					ServerName:       "test1.com",
+					ServerPort:       80,
+					Location:         "/test-to-baidu",
+					ProxyOriginalURL: "https://www.baidu.com",
+					ProxyProtocol:    "HTTPS",
+					ProxyAddress: []local.ProxiedAddress{{"www.baidu.com", 443, []*local.Socket{{"183.240.99.58", 443, bifrostv1.NetUnknown, bifrostv1.NetUnknown},
 						{"183.240.99.169", 443, bifrostv1.NetUnknown, bifrostv1.NetUnknown}}, local.ToJSONError(nil)}},
-					"", []string{},
-					v1.ConfigContextPos{"C:\\config_test\\conf.d\\location.conf", []int{1, 0}}},
-				{"test1.com", 8080, "/test2", "", "http://test2.test.com", "", "HTTP",
-					[]local.ProxiedAddress{{"test2.test.com", 80, []*local.Socket{{"69.167.164.199", 80, bifrostv1.NetUnknown, bifrostv1.NetUnknown}},
+					TmpComments: []string{},
+					ContextPos:  v1.ConfigContextPos{"C:\\config_test\\conf.d\\location.conf", []int{1, 0}},
+				},
+				{
+					ServerName:       "test1.com",
+					ServerPort:       8080,
+					Location:         "/test2",
+					ProxyOriginalURL: "http://test2.test.com",
+					ProxyProtocol:    "HTTP",
+					ProxyAddress: []local.ProxiedAddress{{"test2.test.com", 80, []*local.Socket{{"69.167.164.199", 80, bifrostv1.NetUnknown, bifrostv1.NetUnknown}},
 						local.ToJSONError(nil)}},
-					"", []string{},
-					v1.ConfigContextPos{"C:\\config_test\\conf.d\\location1.conf", []int{0, 0}}},
-				{"test1.com", 8080, "/test1-location", "", "http://right_proxy", "", "HTTP",
-					[]local.ProxiedAddress{{"right_proxy", 80, []*local.Socket{}, local.ToJSONError(nil)}},
-					"test inline comments", []string{"test inline comments"},
-					v1.ConfigContextPos{"C:\\config_test\\conf.d\\location.conf", []int{0, 1}}},
-				{"test1.com", 8080, "/test1-location", "($http_api_name != '')", "http://wrong_proxy", "", "HTTP",
-					[]local.ProxiedAddress{{"wrong_proxy", 80, []*local.Socket{}, local.ToJSONError(nil)}},
-					"", []string{},
-					v1.ConfigContextPos{"C:\\config_test\\conf.d\\location.conf", []int{0, 0, 0}}},
-				{"test1.com", 8080, "/test-to-baidu", "", "https://www.baidu.com", "", "HTTPS",
-					[]local.ProxiedAddress{{"www.baidu.com", 443, []*local.Socket{{"183.240.99.58", 443, bifrostv1.NetUnknown, bifrostv1.NetUnknown},
+					TmpComments: []string{},
+					ContextPos:  v1.ConfigContextPos{"C:\\config_test\\conf.d\\location1.conf", []int{0, 0}},
+				},
+				{
+					ServerName:          "test1.com",
+					ServerPort:          8080,
+					Location:            "/test1-location",
+					ProxyOriginalURL:    "http://right_proxy",
+					ProxyProtocol:       "HTTP",
+					ProxyAddress:        []local.ProxiedAddress{{"right_proxy", 80, []*local.Socket{}, local.ToJSONError(nil)}},
+					ProxyServiceComment: "test inline comments",
+					TmpComments:         []string{"test inline comments"},
+					ContextPos:          v1.ConfigContextPos{"C:\\config_test\\conf.d\\location.conf", []int{0, 1}},
+				},
+				{
+					ServerName:       "test1.com",
+					ServerPort:       8080,
+					Location:         "/test1-location",
+					IfCondition:      "($http_api_name != '')",
+					ProxyOriginalURL: "http://wrong_proxy",
+					ProxyProtocol:    "HTTP",
+					ProxyAddress:     []local.ProxiedAddress{{"wrong_proxy", 80, []*local.Socket{}, local.ToJSONError(nil)}},
+					TmpComments:      []string{},
+					ContextPos:       v1.ConfigContextPos{"C:\\config_test\\conf.d\\location.conf", []int{0, 0, 0}},
+				},
+				{
+					ServerName:       "test1.com",
+					ServerPort:       8080,
+					Location:         "/test-to-baidu",
+					ProxyOriginalURL: "https://www.baidu.com",
+					ProxyProtocol:    "HTTPS",
+					ProxyAddress: []local.ProxiedAddress{{"www.baidu.com", 443, []*local.Socket{{"183.240.99.58", 443, bifrostv1.NetUnknown, bifrostv1.NetUnknown},
 						{"183.240.99.169", 443, bifrostv1.NetUnknown, bifrostv1.NetUnknown}}, local.ToJSONError(nil)}},
-					"", []string{},
-					v1.ConfigContextPos{"C:\\config_test\\conf.d\\location.conf", []int{1, 0}}},
-				{"test2.com", 8080, "/test1-location", "", "http://right_proxy", "", "HTTP",
-					[]local.ProxiedAddress{{"right_proxy", 80, []*local.Socket{}, local.ToJSONError(nil)}},
-					"test inline comments", []string{"test inline comments"},
-					v1.ConfigContextPos{"C:\\config_test\\conf.d\\location.conf", []int{0, 1}}},
-				{"test2.com", 8080, "/test1-location", "($http_api_name != '')", "http://wrong_proxy", "", "HTTP",
-					[]local.ProxiedAddress{{"wrong_proxy", 80, []*local.Socket{}, local.ToJSONError(nil)}},
-					"", []string{},
-					v1.ConfigContextPos{"C:\\config_test\\conf.d\\location.conf", []int{0, 0, 0}}},
-				{"test2.com", 8080, "/test-to-baidu", "", "https://www.baidu.com", "", "HTTPS",
-					[]local.ProxiedAddress{{"www.baidu.com", 443, []*local.Socket{{"183.240.99.58", 443, bifrostv1.NetUnknown, bifrostv1.NetUnknown},
+					TmpComments: []string{},
+					ContextPos:  v1.ConfigContextPos{"C:\\config_test\\conf.d\\location.conf", []int{1, 0}},
+				},
+				{
+					ServerName:          "test2.com",
+					ServerPort:          8080,
+					Location:            "/test1-location",
+					ProxyOriginalURL:    "http://right_proxy",
+					ProxyProtocol:       "HTTP",
+					ProxyAddress:        []local.ProxiedAddress{{"right_proxy", 80, []*local.Socket{}, local.ToJSONError(nil)}},
+					ProxyServiceComment: "test inline comments",
+					TmpComments:         []string{"test inline comments"},
+					ContextPos:          v1.ConfigContextPos{"C:\\config_test\\conf.d\\location.conf", []int{0, 1}},
+				},
+				{
+					ServerName:       "test2.com",
+					ServerPort:       8080,
+					Location:         "/test1-location",
+					IfCondition:      "($http_api_name != '')",
+					ProxyOriginalURL: "http://wrong_proxy",
+					ProxyProtocol:    "HTTP",
+					ProxyAddress:     []local.ProxiedAddress{{"wrong_proxy", 80, []*local.Socket{}, local.ToJSONError(nil)}},
+					TmpComments:      []string{},
+					ContextPos:       v1.ConfigContextPos{"C:\\config_test\\conf.d\\location.conf", []int{0, 0, 0}},
+				},
+				{
+					ServerName:       "test2.com",
+					ServerPort:       8080,
+					Location:         "/test-to-baidu",
+					ProxyOriginalURL: "https://www.baidu.com",
+					ProxyProtocol:    "HTTPS",
+					ProxyAddress: []local.ProxiedAddress{{"www.baidu.com", 443, []*local.Socket{{"183.240.99.58", 443, bifrostv1.NetUnknown, bifrostv1.NetUnknown},
 						{"183.240.99.169", 443, bifrostv1.NetUnknown, bifrostv1.NetUnknown}}, local.ToJSONError(nil)}},
-					"", []string{},
-					v1.ConfigContextPos{"C:\\config_test\\conf.d\\location.conf", []int{1, 0}}},
-				{"test2.com", 8080, "/test2", "", "http://test2.test.com", "", "HTTP",
-					[]local.ProxiedAddress{{"test2.test.com", 80, []*local.Socket{{"69.167.164.199", 80, bifrostv1.NetUnknown, bifrostv1.NetUnknown}},
+					TmpComments: []string{},
+					ContextPos:  v1.ConfigContextPos{"C:\\config_test\\conf.d\\location.conf", []int{1, 0}},
+				},
+				{
+					ServerName:       "test2.com",
+					ServerPort:       8080,
+					Location:         "/test2",
+					ProxyOriginalURL: "http://test2.test.com",
+					ProxyProtocol:    "HTTP",
+					ProxyAddress: []local.ProxiedAddress{{"test2.test.com", 80, []*local.Socket{{"69.167.164.199", 80, bifrostv1.NetUnknown, bifrostv1.NetUnknown}},
 						local.ToJSONError(nil)}},
-					"", []string{},
-					v1.ConfigContextPos{"C:\\config_test\\conf.d\\location1.conf", []int{0, 0}}},
-				{"", 8888, "", "", "baidu.com:22", "", "TCP/UDP",
-					[]local.ProxiedAddress{{"baidu.com", 22, []*local.Socket{{"124.237.177.164", 22, 0, 0},
+					TmpComments: []string{},
+					ContextPos:  v1.ConfigContextPos{"C:\\config_test\\conf.d\\location1.conf", []int{0, 0}},
+				},
+				{
+					ServerPort:       8888,
+					ProxyOriginalURL: "baidu.com:22",
+					ProxyProtocol:    "TCP/UDP",
+					ProxyAddress: []local.ProxiedAddress{{"baidu.com", 22, []*local.Socket{{"124.237.177.164", 22, 0, 0},
 						{"110.242.74.102", 22, 0, 0},
 						{"111.63.65.103", 22, 0, 0}}, local.ToJSONError(nil)}},
-					"", []string{},
-					v1.ConfigContextPos{"C:\\config_test\\nginx.conf", []int{12, 0, 1}}},
+					TmpComments: []string{},
+					ContextPos:  v1.ConfigContextPos{"C:\\config_test\\nginx.conf", []int{12, 0, 1}},
+				},
 			},
 		},
 	}
@@ -201,6 +278,11 @@ func Test_webServerStatisticsStore_GetProxyServiceInfo(t *testing.T) {
 						return
 					}
 				}
+				if got[i].ProxyTLSClient == nil || got[i].ServerTLS == nil {
+					t.Errorf("GetProxyServiceInfo() TLS summaries must always be set at index %d: got = %+v", i, got[i])
+					return
+				}
+				assertProxyServiceInfoJSONKeys(t, got[i])
 			}
 		})
 	}
@@ -327,6 +409,62 @@ func Test_webServerStatisticsStore_ConnectivityCheckOfProxyService(t *testing.T)
 					return
 				}
 			}
+			if gotInfo.ProxyTLSClient == nil || gotInfo.ServerTLS == nil {
+				t.Fatalf("ConnectivityCheckOfProxyService() TLS summaries must always be set: got = %s", mustMarshalJSON(gotInfo))
+			}
+			if gotInfo.ProxyTLSClient.Enabled || len(gotInfo.ProxyTLSClient.Certificate) != 0 || len(gotInfo.ProxyTLSClient.CertificateKey) != 0 {
+				t.Fatalf("the fixture declares no proxy ssl certificate: %s", mustMarshalJSON(gotInfo.ProxyTLSClient))
+			}
+			if gotInfo.ServerTLS.Enabled || len(gotInfo.ServerTLS.Certificate) != 0 || len(gotInfo.ServerTLS.CertificateKey) != 0 {
+				t.Fatalf("the fixture server does not serve https: %s", mustMarshalJSON(gotInfo.ServerTLS))
+			}
+			assertProxyServiceInfoJSONKeys(t, gotInfo)
 		})
+	}
+}
+
+// mustMarshalJSON renders a value for the failure messages of the tests.
+func mustMarshalJSON(value interface{}) string {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return fmt.Sprintf("%+v", value)
+	}
+	return string(data)
+}
+
+// assertProxyServiceInfoJSONKeys checks the JSON contract of one proxied
+// service: the TLS summaries travel as kebab-case objects carrying their
+// enabled flag, and no other field is added beside the documented ones.
+func assertProxyServiceInfoJSONKeys(t *testing.T, info v1.ProxyServiceInfo) {
+	t.Helper()
+	data, err := json.Marshal(info)
+	if err != nil {
+		t.Fatalf("failed to marshal the proxy service info: %v", err)
+	}
+	fields := make(map[string]json.RawMessage)
+	if err := json.Unmarshal(data, &fields); err != nil {
+		t.Fatalf("failed to unmarshal the proxy service info: %v", err)
+	}
+	wantFields := []string{
+		"server-name", "server-port", "location", "if-condition",
+		"proxy-original-url", "proxy-uri", "proxy-protocol", "proxy-address",
+		"proxy-service-comment", "context-pos", "proxy-tls-client", "server-tls",
+	}
+	if len(fields) != len(wantFields) {
+		t.Fatalf("the proxy service info carries unexpected fields: %s", data)
+	}
+	for _, key := range wantFields {
+		if _, ok := fields[key]; !ok {
+			t.Fatalf("the proxy service info misses the field %q: %s", key, data)
+		}
+	}
+	for _, key := range []string{"proxy-tls-client", "server-tls"} {
+		summary := make(map[string]json.RawMessage)
+		if err := json.Unmarshal(fields[key], &summary); err != nil {
+			t.Fatalf("the %s summary is not a JSON object: %s", key, data)
+		}
+		if _, ok := summary["enabled"]; !ok {
+			t.Fatalf("the %s summary misses enabled: %s", key, data)
+		}
 	}
 }

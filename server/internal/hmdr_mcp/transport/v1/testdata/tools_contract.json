@@ -2261,6 +2261,43 @@
               "description": "the comment describing the proxied service\n\n中文：描述该反向代理服务的注释",
               "type": "string"
             },
+            "proxy-tls-client": {
+              "additionalProperties": false,
+              "description": "the summary of the client side mutual TLS of the proxied service, requesting a client certificate from the upstream\n\n中文：该反向代理服务的客户端双向 TLS 摘要，即向上游出示客户端证书的配置",
+              "properties": {
+                "certificate": {
+                  "description": "the client certificate file paths of the proxy_ssl_certificate directives, in declaration order\n\n中文：proxy_ssl_certificate 指令声明的客户端证书文件路径列表，按声明顺序排列",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
+                "certificate-key": {
+                  "description": "the client key file paths of the proxy_ssl_certificate_key directives, in declaration order\n\n中文：proxy_ssl_certificate_key 指令声明的客户端私钥文件路径列表，按声明顺序排列",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
+                "enabled": {
+                  "description": "whether the client side mutual TLS is enabled\n\n中文：是否启用客户端双向 TLS",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "enabled"
+              ],
+              "type": [
+                "null",
+                "object"
+              ]
+            },
             "proxy-uri": {
               "description": "the proxy target of the service\n\n中文：该服务的代理目标",
               "type": "string"
@@ -2272,6 +2309,43 @@
             "server-port": {
               "description": "the port the server listens on\n\n中文：server 侦听的端口",
               "type": "integer"
+            },
+            "server-tls": {
+              "additionalProperties": false,
+              "description": "the summary of the HTTPS configuration of the server the proxied service belongs to\n\n中文：该反向代理服务所属 server 的 HTTPS 配置摘要",
+              "properties": {
+                "certificate": {
+                  "description": "the server certificate file paths of the ssl_certificate directives, in declaration order\n\n中文：ssl_certificate 指令声明的服务端证书文件路径列表，按声明顺序排列",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
+                "certificate-key": {
+                  "description": "the server key file paths of the ssl_certificate_key directives, in declaration order\n\n中文：ssl_certificate_key 指令声明的服务端私钥文件路径列表，按声明顺序排列",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
+                "enabled": {
+                  "description": "whether the server serves HTTPS\n\n中文：该 server 是否启用 HTTPS",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "enabled"
+              ],
+              "type": [
+                "null",
+                "object"
+              ]
             }
           },
           "required": [
@@ -2518,6 +2592,43 @@
                 "description": "the comment describing the proxied service\n\n中文：描述该反向代理服务的注释",
                 "type": "string"
               },
+              "proxy-tls-client": {
+                "additionalProperties": false,
+                "description": "the summary of the client side mutual TLS of the proxied service, requesting a client certificate from the upstream\n\n中文：该反向代理服务的客户端双向 TLS 摘要，即向上游出示客户端证书的配置",
+                "properties": {
+                  "certificate": {
+                    "description": "the client certificate file paths of the proxy_ssl_certificate directives, in declaration order\n\n中文：proxy_ssl_certificate 指令声明的客户端证书文件路径列表，按声明顺序排列",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  },
+                  "certificate-key": {
+                    "description": "the client key file paths of the proxy_ssl_certificate_key directives, in declaration order\n\n中文：proxy_ssl_certificate_key 指令声明的客户端私钥文件路径列表，按声明顺序排列",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  },
+                  "enabled": {
+                    "description": "whether the client side mutual TLS is enabled\n\n中文：是否启用客户端双向 TLS",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "enabled"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
               "proxy-uri": {
                 "description": "the proxy target of the service\n\n中文：该服务的代理目标",
                 "type": "string"
@@ -2529,6 +2640,43 @@
               "server-port": {
                 "description": "the port the server listens on\n\n中文：server 侦听的端口",
                 "type": "integer"
+              },
+              "server-tls": {
+                "additionalProperties": false,
+                "description": "the summary of the HTTPS configuration of the server the proxied service belongs to\n\n中文：该反向代理服务所属 server 的 HTTPS 配置摘要",
+                "properties": {
+                  "certificate": {
+                    "description": "the server certificate file paths of the ssl_certificate directives, in declaration order\n\n中文：ssl_certificate 指令声明的服务端证书文件路径列表，按声明顺序排列",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  },
+                  "certificate-key": {
+                    "description": "the server key file paths of the ssl_certificate_key directives, in declaration order\n\n中文：ssl_certificate_key 指令声明的服务端私钥文件路径列表，按声明顺序排列",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  },
+                  "enabled": {
+                    "description": "whether the server serves HTTPS\n\n中文：该 server 是否启用 HTTPS",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "enabled"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
               }
             },
             "required": [

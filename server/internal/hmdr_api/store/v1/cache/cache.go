@@ -17,6 +17,24 @@ type cacheStore struct {
 	next           storev1.Factory
 	cache          *groupsCache
 	expireDuration time.Duration
+
+	// connectivitySettings builds the connectivity answer cache lazily, so a
+	// cacheStore assembled by hand stays usable without a constructor.
+	connectivitySettings ConnectivitySettings
+	connectivityOnce     sync.Once
+	connectivityStore    *connectivityCache
+}
+
+// connectivity returns the connectivity answer cache of the store, building
+// it on first use.
+func (c *cacheStore) connectivity() *connectivityCache {
+	if c == nil {
+		return nil
+	}
+	c.connectivityOnce.Do(func() {
+		c.connectivityStore = newConnectivityCache(c.connectivitySettings)
+	})
+	return c.connectivityStore
 }
 
 func (c *cacheStore) AgentInfos() storev1.AgentInfoStore {
@@ -40,7 +58,7 @@ func (c *cacheStore) WebServerLogWatchers() storev1.WebServerLogWatcherStore {
 }
 
 func (c *cacheStore) WebServerStatistics() storev1.WebServerStatisticsStore {
-	return c.next.WebServerStatistics()
+	return newWebServerStatisticsStore(c)
 }
 
 func (c *cacheStore) WebServerBinCMD() storev1.WebServerBinCMDStore {
@@ -48,6 +66,9 @@ func (c *cacheStore) WebServerBinCMD() storev1.WebServerBinCMDStore {
 }
 
 func (c *cacheStore) Close() error {
+	if conn := c.connectivity(); conn != nil {
+		conn.Close()
+	}
 	return c.next.Close()
 }
 
@@ -67,6 +88,11 @@ func (c *cacheStore) GetConfig(ctx context.Context, opts metav1.WebServerOptions
 
 func (c *cacheStore) ReleaseConfigCache(opts metav1.WebServerOptions) {
 	c.cache.GetGroup(opts.GroupID).GetHost(opts.HostID).GetConfigCache(opts.ServerName).release()
+	// The connectivity answers of a server were probed from its configuration,
+	// so a write to that configuration invalidates all of them.
+	if conn := c.connectivity(); conn != nil {
+		conn.InvalidateServer(ConnectivityServerKey(opts.GroupID, opts.HostID, opts.ServerName))
+	}
 }
 
 type groupsCache struct {
@@ -181,13 +207,21 @@ func (c *nginxConfigCache) refresh(config configuration.NginxConfig, ofp utilsV3
 	return nil
 }
 
-func GetCacheStore(nextstore storev1.Factory, cacheExpireDur time.Duration) storev1.Factory {
+// GetCacheStore decorates the given store factory with the configuration cache
+// and the connectivity answer cache. Without an explicit connectivity setting
+// the documented defaults apply.
+func GetCacheStore(nextstore storev1.Factory, cacheExpireDur time.Duration, settings ...ConnectivitySettings) storev1.Factory {
+	connectivitySettings := DefaultConnectivitySettings()
+	if len(settings) > 0 {
+		connectivitySettings = settings[0]
+	}
 	return &cacheStore{
 		next: nextstore,
 		cache: &groupsCache{
 			cache:  make(map[uint]*hostsCache),
 			locker: new(sync.RWMutex),
 		},
-		expireDuration: cacheExpireDur,
+		expireDuration:       cacheExpireDur,
+		connectivitySettings: connectivitySettings,
 	}
 }
